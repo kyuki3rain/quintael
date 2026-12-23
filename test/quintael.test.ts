@@ -8,6 +8,7 @@ import { describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { play, traces } from "../examples/replay.mjs";
 import { run } from "../src/ael.ts";
+import { pick } from "../src/pick.ts";
 
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
@@ -29,7 +30,7 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const CONFIG = "max-steps: 5\nmax-samples: 2000\nn-traces: 30\n";
+const CONFIG = "max-steps: 5\nmax-samples: 2000\nn-traces: 200\nkeep: 30\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -166,6 +167,32 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.ok(other.length > 0 && other.every((s) => picked(s) === "Some"));
     const one = await made(seat().replace("any { take(who), leave(who) }", "take(who)"));
     assert.ok(one.length > 0 && one.every((s) => s["mbt::actionTaken"] === "take"));
+  });
+
+  test("the tests kept are the few that show the most, a state on each line", async () => {
+    // How many are in, after each operation; who it is makes no new scene.
+    const trace = (...ins: string[][]) => ({
+      "#meta": {},
+      vars: ["mbt::actionTaken", "in"],
+      states: ins.map((who) => ({ "mbt::actionTaken": "go", in: { "#set": who } })),
+    });
+    const short = trace([], ["a"]);
+    const other = trace([], ["b"]);
+    const long = trace([], ["a"], ["a", "b"]);
+    assert.deepEqual(pick([short, other, long, short], 1), { traces: [long], seen: 2, kept: 2 });
+    // Room for more is filled with the rest, none of them twice.
+    assert.deepEqual(pick([short, other, long, short], 9).traces, [long, short, other]);
+
+    const { cli, tests, files, pin } = await project();
+    await pin();
+    const made = await cli("generate");
+    assert.match(made.out, /seat: テスト 30 本（探した中の (\d+) 場面のうち \1 を通る）/);
+    for (const f of await files()) {
+      const lines = (await readFile(join(tests, f), "utf8")).trimEnd().split("\n");
+      const from = lines.indexOf('  "states": [') + 1;
+      const states = lines.slice(from, -2).map((l) => JSON.parse(l.replace(/,$/, "")));
+      assert.deepEqual(JSON.parse(lines.join("\n")).states, states);
+    }
   });
 
   test("a changed model gets tests of its own in place of the old ones", async () => {
@@ -364,11 +391,11 @@ describe("quintael", { concurrency: 3 }, () => {
     // Settings that would give other tests make those there old.
     await writeFile(
       join(root, ".quintael/config.yml"),
-      "max-steps: 4\nmax-samples: 2000\nn-traces: 20\n",
+      "max-steps: 4\nmax-samples: 3000\nn-traces: 100\nkeep: 20\n",
     );
     assert.match(
       (await cli("check")).out,
-      /✗ テスト群 seat\n.*max-steps 5 → 4、n-traces 30 → 20（quintael generate）/,
+      /✗ テスト群 seat\n.*max-steps 5 → 4、n-traces 200 → 100、keep 30 → 20（quintael generate）/,
     );
     assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);

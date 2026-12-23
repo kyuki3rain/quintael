@@ -7,14 +7,14 @@ import { quintVersion } from "./quint.ts";
 import { TAKEN, type Trace } from "./trace.ts";
 
 // Raised when the same model would get other tests.
-const GENERATOR = 4;
+const GENERATOR = 5;
 const RECORD = "suite.json";
 const TRACE = ".itf.json";
 
 const settingsOf = (model: Model) => ({
   [QUINT.steps]: model.steps,
-  [QUINT.samples]: model.samples,
   [QUINT.traces]: model.traces,
+  keep: model.keep,
 });
 
 /** What a model's tests were made from. */
@@ -36,6 +36,14 @@ const madeFrom = ({ name, text, imports }: Model) =>
 export const hasTests = (model: Model) =>
   !Object.values(model.imports).some((text) => /^\s*var\s/m.test(code(text)));
 const render = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
+/** A line for each state, so that what differs is told by the operation. */
+const renderTrace = ({ states, ...head }: Trace) => {
+  const lines = Object.entries(head).map(
+    ([k, v]) => `  ${JSON.stringify(k)}: ${JSON.stringify(v)},`,
+  );
+  const told = states.map((s) => `    ${JSON.stringify(s)}`).join(",\n");
+  return `{\n${lines.join("\n")}\n  "states": [\n${told}\n  ]\n}\n`;
+};
 
 export const suiteDir = (config: Config, model: Model) =>
   join(config.root, config.testcases, model.name);
@@ -91,7 +99,7 @@ function fileName(t: Trace, text: string): string {
 export async function writeSuite(dir: string, model: Model, seed: number, traces: Trace[]) {
   const tests = new Map(
     traces.map((t) => {
-      const text = render(t);
+      const text = renderTrace(t);
       return [fileName(t, text), text];
     }),
   );

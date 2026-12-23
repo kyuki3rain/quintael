@@ -15,7 +15,8 @@ testcases: ${HOME}/testcases  # generate が作るテスト群
 max-steps: 20              # 一つの手順の長さ
 max-samples: 20000         # 試す手順の数
 seed: 1                    # 手順を探す乱数の種。random にすると毎回変わる
-n-traces: 100              # generate が作るテストの数（モデルごと）
+n-traces: 1000             # generate が試しに作る手順の数（モデルごと）
+keep: 30                   # その中から、テスト群に残す数
 # test: npm test           # check の最後に流すコマンド
 `;
 
