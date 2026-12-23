@@ -1,29 +1,27 @@
 import { createHash } from "node:crypto";
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Config, Model } from "./config.ts";
-import type { Suite } from "./generate.ts";
 import { quintVersion } from "./quint.ts";
 import { TAKEN, type Trace } from "./trace.ts";
 
 // Raised when the same model would get other tests.
-const GENERATOR = 1;
+const GENERATOR = 3;
 const RECORD = "suite.json";
 const TRACE = ".itf.json";
 
-/** What a model's tests were made from, and what they do not show. */
+/** What a model's tests were made from. */
 interface Record {
   model: string;
   seed: number;
-  tried: number;
-  missed: string[];
   tests: { [file: string]: string };
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-// Not how far was searched: tests stay right when only that is told otherwise.
-const madeFrom = ({ name, text, imports, compare }: Model) =>
-  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports, compare])).slice(0, 16);
+// Not how long or how many: tests stay right when only that is told otherwise.
+const madeFrom = ({ name, text, imports }: Model) =>
+  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports])).slice(0, 16);
 /**
  * A model of other models is there for the promises across them; the tests are theirs. Told from the
  * text, so that nothing has to be parsed to say that nothing changed.
@@ -38,21 +36,54 @@ export const suiteDir = (config: Config, model: Model) =>
 const filesIn = async (dir: string) =>
   (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(TRACE)).sort();
 
-export async function readTraces(dir: string): Promise<Trace[]> {
-  return Promise.all(
-    (await filesIn(dir)).map(async (f) => JSON.parse(await readFile(join(dir, f), "utf8"))),
-  );
+const json = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+};
+
+/** The record there, if it is one of ours: another tool may well name a file the same. */
+async function recordIn(dir: string): Promise<Record | undefined> {
+  const text = await readFile(join(dir, RECORD), "utf8").catch(() => "");
+  const r = json(text) as Partial<Record> | undefined;
+  return typeof r?.model === "string" && typeof r.tests === "object" ? (r as Record) : undefined;
 }
 
-/** Named after what it does, so a test that stays keeps its file. */
+/** Directories of tests made from a model that is no longer there, or no longer has any. */
+export async function leftOver(config: Config, models: Model[]): Promise<string[]> {
+  const root = join(config.root, config.testcases);
+  const now = models.filter(hasTests).map((m) => m.name);
+  const dirs = await readdir(root, { withFileTypes: true }).catch(() => []);
+  const old = dirs.filter((d) => d.isDirectory() && !now.includes(d.name)).map((d) => d.name);
+  const made = await Promise.all(
+    old.map(async (d) => (await recordIn(join(root, d))) !== undefined),
+  );
+  return old
+    .filter((_, i) => made[i])
+    .sort()
+    .map((d) => join(root, d));
+}
+
+/** Takes away what was generated there, and nothing else. */
+export async function removeSuite(dir: string): Promise<void> {
+  const { tests } = (await recordIn(dir)) ?? { tests: {} };
+  const made = (await filesIn(dir)).filter((f) => f in tests);
+  for (const f of [...made, RECORD]) await rm(join(dir, f));
+  await rmdir(dir).catch(() => {});
+}
+
+/** Named after what it does; the same one twice is one file. */
 function fileName(t: Trace, text: string): string {
   const ops = t.states.slice(1).map((s) => String(s[TAKEN]));
   return `${ops.slice(0, 5).join("-") || "init"}-${hash(text).slice(0, 8)}${TRACE}`;
 }
 
-export async function writeSuite(dir: string, model: Model, seed: number, s: Suite) {
+/** Puts the tests in place of those there were; how many there are now. */
+export async function writeSuite(dir: string, model: Model, seed: number, traces: Trace[]) {
   const tests = new Map(
-    [...s.kept, ...s.added].map((t) => {
+    traces.map((t) => {
       const text = render(t);
       return [fileName(t, text), text];
     }),
@@ -63,19 +94,18 @@ export async function writeSuite(dir: string, model: Model, seed: number, s: Sui
   const record: Record = {
     model: madeFrom(model),
     seed,
-    tried: s.tried,
-    missed: s.missed,
     tests: Object.fromEntries([...tests].map(([f, t]) => [f, hash(t)] as const).sort()),
   };
   await writeFile(join(dir, RECORD), render(record));
+  return tests.size;
 }
 
 /** Why the tests are not the model's, if they are not. */
 export async function staleness(dir: string, model: Model): Promise<string | undefined> {
-  const text = await readFile(join(dir, RECORD), "utf8").catch(() => undefined);
-  if (text === undefined) return "テスト群がまだありません";
-  const record = JSON.parse(text) as Record;
-  if (record.model !== madeFrom(model)) return "テスト群が今のモデルと設定より古いです";
+  if (!existsSync(join(dir, RECORD))) return "テスト群がまだありません";
+  const record = await recordIn(dir);
+  if (!record) return `${RECORD} を読めません`;
+  if (record.model !== madeFrom(model)) return "テスト群が今のモデルより古いです";
   const files = await filesIn(dir);
   const same =
     files.join() === Object.keys(record.tests).sort().join() &&

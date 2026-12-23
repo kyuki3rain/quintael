@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkModel, checkProduct, nextStep, type Outcome } from "./check.ts";
 import { CONFIG, loadConfig, loadModels } from "./config.ts";
@@ -9,19 +9,18 @@ import { drive } from "./drive.ts";
 import { generate } from "./generate.ts";
 import { init } from "./init.ts";
 import { checkSpec, pin } from "./spec.ts";
-import { hasTests, readTraces, staleness, suiteDir, writeSuite } from "./suite.ts";
+import { hasTests, leftOver, removeSuite, suiteDir, writeSuite } from "./suite.ts";
 
 const USAGE = `quintael <command>
 
   init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（あるものは書き換えない）
   check [モデル…] [--all]                   要件・モデル・テスト群・製品を確かめる（書き換えない）
   pin                                       要件・対応・モデルの穴が無ければ、今の内容で決まりと記録する（ael pin）
-  generate [モデル…] [--fresh]              モデルからテスト群を作る（使えるテストは残す）
+  generate [モデル…]                        モデルからテスト群を作る（前のものは置き換える）
 
   --skills           スキルの場所（省くと .claude/skills）
   --renew-skills     手で直したスキルも、新しいもので上書きする
   --all              変わっていないモデルも、もう一度調べる（CI 向け）
-  --fresh            今のテストを気にせず、一から選び直す
   --steps <数>       check で、一つの手順の長さを設定の代わりに使う
   --samples <数>     check で、試す手順の数を設定の代わりに使う
   --seed <数>        設定の seed の代わりに使う。random なら毎回変え、使った種を出す
@@ -39,7 +38,7 @@ const KNOWS: Record<string, string[]> = {
   init: ["skills", "renew-skills"],
   check: ["all", "steps", "samples", "seed"],
   pin: ["seed"],
-  generate: ["fresh", "seed"],
+  generate: ["seed"],
 };
 
 async function main(argv: string[]): Promise<number> {
@@ -51,7 +50,6 @@ async function main(argv: string[]): Promise<number> {
       skills: { type: "string" },
       "renew-skills": { type: "boolean" },
       all: { type: "boolean" },
-      fresh: { type: "boolean" },
       steps: { type: "string" },
       samples: { type: "string" },
       seed: { type: "string" },
@@ -127,27 +125,13 @@ async function main(argv: string[]): Promise<number> {
         console.log(`${model.name}: ほかのモデルを組み合わせたものなので、テスト群は作りません`);
         continue;
       }
-      const dir = suiteDir(config, model);
-      if (!values.fresh && values.seed === undefined && !(await staleness(dir, model))) {
-        console.log(`${model.name}: テスト群は今のモデルのものです`);
-        continue;
-      }
-      const before = values.fresh ? [] : await readTraces(dir);
-      const driven = await drive(model);
-      const s = await generate(driven, seed, before);
-      await writeSuite(dir, model, seed, s);
-      const gone = before.length - s.kept.length;
-      console.log(
-        `${model.name}: テスト ${s.kept.length + s.added.length} 本（残した ${s.kept.length}、足した ${s.added.length}、外した ${gone}）。壊し方 ${s.tried} のうち ${s.tried - s.missed.length} を見つけます`,
-      );
-      console.log(`  比べた変数: ${driven.compared.join(", ")}`);
-      if (s.missed.length > 0)
-        console.log(
-          [
-            "  見つけられない壊し方（害が無いか、外から見えないもの）:",
-            ...s.missed.map((m) => `    ${m}`),
-          ].join("\n"),
-        );
+      const made = await generate(await drive(model), seed);
+      const n = await writeSuite(suiteDir(config, model), model, seed, made);
+      console.log(`${model.name}: テスト ${n} 本`);
+    }
+    for (const dir of positionals.length > 0 ? [] : await leftOver(config, models)) {
+      await removeSuite(dir);
+      console.log(`${relative(config.root, dir)}: モデルがもう無いので、テスト群を消しました`);
     }
     if (chosen.length > 0)
       console.log("\n次: テスト群を製品で流すつなぎを用意し、quintael check を実行してください");
@@ -180,10 +164,20 @@ async function main(argv: string[]): Promise<number> {
     console.log(`\n${await pin(config.root)}\n\n次: quintael generate を実行してください`);
     return 0;
   }
-  if (config.test) {
-    add(await checkProduct(config.root, config.test));
-  }
-  const next = nextStep(outcomes, models.length > 0);
+  const old = positionals.length > 0 ? [] : await leftOver(config, models);
+  if (old.length > 0)
+    add({
+      step: "tests",
+      what: "モデルがもう無いテスト群",
+      ok: false,
+      detail: old.map((dir) => `${relative(config.root, dir)}（quintael generate で消えます）`),
+    });
+  if (config.test) add(await checkProduct(config.root, config.test));
+  const next =
+    nextStep(outcomes, models.length > 0) ??
+    (!config.test && chosen.some(hasTests)
+      ? `テスト群はまだ製品で流れていません。流すコマンドを ${CONFIG} の test に書いてください`
+      : undefined);
   if (next) console.log(`\n次: ${next}`);
   return outcomes.every((o) => o.ok) ? 0 : 1;
 }

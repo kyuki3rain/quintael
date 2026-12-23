@@ -3,6 +3,20 @@
   "version": "0.1.0-alpha.0",
   "private": true,
   "description": "Turns what you want into requirements that can be checked and tests any implementation can run",
+  "keywords": [
+    "quint",
+    "ael",
+    "itf",
+    "model-based-testing",
+    "requirements",
+    "specification"
+  ],
+  "homepage": "https://github.com/kyuki3rain/quintael#readme",
+  "bugs": "https://github.com/kyuki3rain/quintael/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/kyuki3rain/quintael.git"
+  },
   "license": "Apache-2.0",
   "type": "module",
   "bin": {
@@ -18,9 +32,10 @@
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
+    "pretest": "node test/ready.ts",
     "test": "node --test \"test/*.test.ts\"",
     "lint": "biome check .",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@informalsystems/quint": "0.35.0",

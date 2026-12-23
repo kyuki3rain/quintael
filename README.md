@@ -4,7 +4,31 @@
 
 [AEL](https://ael.sh) に要件を、[Quint](https://quint-lang.org) に動きのモデルを書き、モデルから公開の形式 [ITF](https://apalache-mc.org/docs/adr/015adr-trace.html) のテスト群を作ります。書くのは AI（スキルが助けます）、確かめてテストを作るのはコマンドで、コマンドは AI を使いません。
 
-まだ npm には出していません。
+## 始め方
+
+要るのは、Node.js 22.18 以上、git、tar と、macOS か Linux（glibc）です。まだ npm には出していないので、GitHub から入れます。ほかの環境では、AEL を自分で入れ、環境変数 `QUINTAEL_AEL` で場所を教えてください（動きは確かめていません）。
+
+```sh
+npm install -D github:kyuki3rain/quintael
+npx quintael init     # リポジトリの一番上で
+```
+
+Quint は npm の依存として一緒に入ります。`init` は AEL を取り（チェックサムを確かめます）、Quint を一度動かして、Quint が要るものを自分で用意するのを済ませます。置いたスキルは Claude Code が読みます。ほかの AI で使うなら、`--skills <場所>` で置き場所を変えてください。あとは AI に「この要件を Quintael で固めて」と頼むか、下の流れを自分で進めます。
+
+まず動かしてみるなら、見本を置きます。
+
+| 見本 | 置く所 |
+|---|---|
+| [`examples/stock.k`](examples/stock.k)（要件） | `.ael/stock.k` |
+| [`examples/stock.qnt`](examples/stock.qnt)（モデル） | `.quintael/models/stock.qnt` |
+
+```sh
+npx quintael check      # 要件とモデルを確かめる
+npx quintael pin        # この内容で決まり、と記録する
+npx quintael generate   # テスト群を作る
+```
+
+この先の説明では、`npx` を省いて書きます。
 
 ## 流れ
 
@@ -29,16 +53,36 @@
 
 | コマンド | すること |
 |---|---|
-| `quintael init` | AEL（公式のものを、チェックサムを確かめて `.quintael/bin/` へ）、設定、スキルを置く。あるものは書き換えない |
+| `quintael init` | AEL（公式のものを、チェックサムを確かめて `.quintael/bin/` へ）、設定、スキルを置き、Quint が動くか確かめる。あるものは書き換えない |
 | `quintael check [モデル…]` | AEL、要件とモデルの対応、モデルの穴、pin、テスト群が古くないか、製品のテストを確かめる。何も書き換えない。モデルを書くと、変わっていなくてもそれだけを調べる。`--all` で全部 |
 | `quintael pin` | 要件、対応、モデルの穴を確かめ、全部通ったときだけ記録する |
-| `quintael generate [モデル…]` | テスト群を作る。今のテストは、正しければ残し、足りない分だけ足す。`--fresh` で一から選び直す。pin がまだなら止まる |
+| `quintael generate [モデル…]` | Quint 標準の `quint run --mbt` でテスト群を作り、前のものと置き換える。モデルを名指ししなければ、モデルがもう無いテスト群は消す。pin がまだなら止まる |
 
 `quintael pin` は、確かめたあとに **`ael pin` をそのまま実行するだけ**です。記録されるもの（`.ael/ael.pins`）は、`ael pin` を直接打ったときと同じです。
 
 要件の変更を認めるのは人で、コミットやレビューがその印です。AEL はコミットするまで「承認待ち」（`spec/readonly`）と言いますが、`quintael check` はエラーに数えません。
 
-`.quintael/bin/` はコミットしません。CI でも `quintael init` を先に流します。
+### CI で流す
+
+`.quintael/bin/` はコミットしないので、CI でも `quintael init` を先に流します。AEL と、Quint が自分で用意するもの（`~/.quint`）をキャッシュすると、取りに行くのは最初の一回と、版が上がったときだけになります。GitHub Actions なら次のとおりです。
+
+```yaml
+- uses: actions/checkout@v6
+- uses: actions/setup-node@v6
+  with: { node-version: 24 }
+- uses: actions/cache@v5
+  with:
+    path: |
+      ~/.quint
+      .quintael/bin
+    key: quintael-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('package-lock.json') }}
+    restore-keys: quintael-${{ runner.os }}-${{ runner.arch }}-
+- run: npm ci
+- run: npx quintael init
+- run: npx quintael check --all
+```
+
+### 探し方を変える
 
 探し方は、`check` のフラグで一回だけ変えられます。設定もテスト群も変わりません。付けると、変わっていないモデルも調べます。
 
@@ -53,17 +97,14 @@ quintael check --seed random                       # 毎回違う手順を。使
 # .quintael/config.yml
 models: .quintael/models
 testcases: .quintael/testcases   # generate が作る、手順と期待する値の JSON
-steps: 10            # check で探す、一つの手順の長さ
-samples: 20000       # check で試す手順の数
+steps: 10            # 一つの手順の長さ
+samples: 20000       # 試す手順の数
 seed: 1              # random にすると毎回変わり、使った種を出力とテスト群に残す
 test: npm test       # check の最後に流す
-compare:             # モデルごと
-  stock: [free, last.result]
+traces: 100          # generate が作るテストの数（モデルごと）
 ```
 
 どれも省けます。`steps`、`samples`、`seed` はフラグが優先です。
-
-`compare` は、テストを選ぶとき「違いが出たか」を見る変数です。省いたモデルは全部の変数で見ます。要件の上で**使う人が知れること**だけを、モデルの変数か、その中の項目の名前で並べます（実装の都合では選びません）。違いがそこに現れるまで続く手順を選ぶので、内部だけのずれも見つけやすくなります。変えたら `quintael generate` だけやり直します。pin は要りません。
 
 ## モデル
 
@@ -105,13 +146,13 @@ impl.Bind(ref.invariant("never_oversold")) {
 
 ## テスト群
 
-同じモデル、設定（`steps`、`samples`、`seed`）、前のテスト群、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておくのがお勧めです。前のテストを残す動きは、前のテスト群があって初めて効きます。
+中身は、モデルが許す操作の順番を Quint がランダムに選んだものです。同じモデル、設定（`steps`、`samples`、`seed`、`traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。作り直し忘れは `check` がエラーにします。
 
-テスト群には、`compare` に無いものも含めて、モデルの変数が全部入ります。製品で何を比べるかは、テスト群を製品のテストに直すコード（つなぎ）が決めます。
+テスト群には、モデルの変数が全部入ります。製品で何を比べるかは、テスト群を製品のテストに直すコード（つなぎ）が決めます。
 
 ## 言えることと、言えないこと
 
-- モデルをわざと少しずつ壊し、その違いが見える手順をテストにします。言えるのは「**用意した壊し方のうち、これだけを見つける**」ことです。見つけられない壊し方は `generate` が全部出します。
+- テスト群は、モデルの動きの一部を試すもので、全部ではありません。心配なら `traces` や `steps` を増やします。
 - 穴が見つからないことは、証明ではありません。決めた回数だけ手順を試した結果です。
 - モデルに書かなかったこと（時間の長さ、速さ、見た目など）は、テスト群では守れません。
 
@@ -119,12 +160,12 @@ impl.Bind(ref.invariant("never_oversold")) {
 
 ```sh
 npm install
-npm run typecheck && npm run lint && npm test   # テストは 1 分ほど
+npm run typecheck && npm run lint && npm test   # テストは数分
 npm run build                                   # dist/ に作る
 ```
 
 ほかのリポジトリで試すときは、`npm run build` のあと `node <ここの場所>/dist/cli.js init` です。
 
-ライセンスは Apache-2.0 です。
+## ライセンス
 
-対応している環境は、macOS と Linux です。ほかでは AEL を自分で入れ、環境変数 `QUINTAEL_AEL` で場所を教えてください。
+[Apache-2.0](LICENSE)
