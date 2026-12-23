@@ -127,8 +127,10 @@ async function main(argv: string[]): Promise<number> {
         continue;
       }
       const made = await generate(await drive(model), seed);
-      const n = await writeSuite(suiteDir(config, model), model, seed, made);
-      console.log(`${model.name}: テスト ${n} 本`);
+      const n = await writeSuite(suiteDir(config, model), model, seed, made.traces);
+      console.log(
+        `${model.name}: テスト ${n} 本（探した中の ${made.seen} 場面のうち ${made.kept} を通る）`,
+      );
     }
     for (const dir of positionals.length > 0 ? [] : await leftOver(config, models)) {
       await removeSuite(dir);

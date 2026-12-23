@@ -88,7 +88,7 @@ export async function loadConfig(root: string): Promise<Config> {
     steps: count(QUINT.steps, 20),
     samples: count(QUINT.samples, 20000),
     seed: seed as number | "random",
-    traces: count(QUINT.traces, 100),
+    traces: count(QUINT.traces, 30),
   };
 }
 

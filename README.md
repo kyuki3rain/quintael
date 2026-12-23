@@ -58,7 +58,7 @@ Quintael を新しくしたら、もう一度 `init` を実行してください
 | `quintael init` | AEL（公式のものを、チェックサムを確かめて `.quintael/bin/` へ）、設定、スキルを置き、Quint が動くか確かめる。手で直したものは書き換えない |
 | `quintael check [モデル…]` | AEL、要件とモデルの対応、モデルの穴、pin、テスト群が古くないか、製品のテストを確かめる。何も書き換えない。モデルを書くと、変わっていなくてもそれだけを調べる。`--all` で全部 |
 | `quintael pin` | 要件、対応、モデルの穴を確かめ、全部通ったときだけ記録する |
-| `quintael generate [モデル…]` | Quint 標準の `quint run --mbt` でテスト群を作り、前のものと置き換える。モデルを名指ししなければ、モデルがもう無いテスト群は消す。pin がまだなら止まる |
+| `quintael generate [モデル…]` | Quint 標準の `quint run --mbt` で手順をたくさん試し、違う場面を通るものを選んでテスト群にする。前のものと置き換える。モデルを名指ししなければ、モデルがもう無いテスト群は消す。pin がまだなら止まる |
 
 `quintael pin` は、確かめたあとに **`ael pin` をそのまま実行するだけ**です。記録されるもの（`.ael/ael.pins`）は、`ael pin` を直接打ったときと同じです。
 
@@ -104,10 +104,10 @@ max-steps: 20        # 一つの手順の長さ
 max-samples: 20000   # 試す手順の数
 seed: 1              # random にすると毎回変わり、使った種を出力とテスト群に残す
 test: npm test       # check の最後に流す
-n-traces: 100        # generate が作るテストの数（モデルごと）
+n-traces: 30         # generate が残すテストの数（モデルごと）
 ```
 
-`max-steps`、`max-samples`、`seed`、`n-traces` は、`quint run` の同じ名前のオプションです。どれも省けます。`max-steps`、`max-samples`、`seed` はフラグが優先です。
+`max-steps`、`max-samples`、`seed` は、`quint run` の同じ名前のオプションです。`n-traces` は、残すテストの数です。どれも省けます。`max-steps`、`max-samples`、`seed` はフラグが優先です。
 
 ## モデル
 
@@ -149,7 +149,7 @@ impl.Bind(ref.invariant("never_oversold")) {
 
 ## テスト群
 
-中身は、モデルが許す操作の順番を Quint がランダムに選んだものです。同じモデル、設定（`max-steps`、`max-samples`、`seed`、`n-traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。モデルや、設定の `max-steps`、`max-samples`、`n-traces` を変えたあとの作り直し忘れは `check` がエラーにします。
+中身は、モデルが許す操作の順番を Quint がランダムに 1,000 通り（`max-samples` がそれより少なければ、その数）試し、その中から Quintael が、まだ通っていない場面を多く通るものを順に選んだものです。場面は、操作と、その前後の様子です。様子は、集合や列の大きさと、どの場合に当たるかで見分け、名前や数の違いは区別しません。`generate` は、試した中に出てきた場面と、選んだものが通る場面の数を出します。同じモデル、設定（`max-steps`、`max-samples`、`seed`、`n-traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。モデルや、設定の `max-steps`、`max-samples`、`n-traces` を変えたあとの作り直し忘れは `check` がエラーにします。
 
 テスト群には、モデルの変数が全部入ります。製品で何を比べるかは、テスト群を製品のテストに直すコード（つなぎ）が決めます。
 
