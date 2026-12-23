@@ -43,7 +43,7 @@ if (command === "init") fs.mkdirSync(".ael");
 if (command === "pin") fs.writeFileSync("pins", JSON.stringify(files.map((f) => [f, read(f)])));
 if (command === "inspect") console.log(JSON.stringify({ matches: bound.map((b) => ({
   entity: { key: { kind: b.kind, id: b.id }, loc: { file: ".ael/seat.k" } },
-  impl_binding: { verified_by: b.verified_by },
+  impl_binding: { verified_by: b.verified_by, unverified: b.unverified },
 })) }));
 if (command === "check") {
   const pins = new Map(JSON.parse(read("pins") ?? "[]"));
@@ -74,7 +74,6 @@ async function project(model = seat(), scene?: string) {
   const init = await cli("init");
   assert.equal(init.code, 0, init.out);
   const models = join(root, ".quintael/models");
-  await mkdir(models);
   await writeFile(join(models, "seat.qnt"), model);
   await writeFile(join(root, ".quintael/config.yml"), CONFIG);
   await writeFile(join(root, ".ael/seat.k"), "one person");
@@ -277,7 +276,8 @@ describe("quintael", { concurrency: 3 }, () => {
       r.out,
       /own（own_leaves）が破れる手順:\n\s+1\. leave\([ab]\) → holder: , result: NotYours\n/,
     );
-    assert.match(r.out, /モデルで確かめない性質: alone/);
+    assert.match(r.out, /✗ 要件とモデルの対応\n\s+alone を確かめるモデルがありません/);
+    await bind(invariant("own", file(SEAT, "own_leaves"), SPEC));
     const refused = await cli("pin");
     assert.equal(refused.code, 1);
     assert.match(refused.out, /記録しませんでした/);
@@ -531,8 +531,69 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal((await cli("check")).code, 0);
   });
 
-  test("init leaves what is there as it is", async () => {
+  test("a promise no model stands for has a reason told, or is an error", async () => {
+    const { root, cli, bind, pin } = await project();
+    const promise = (more: object) => ({
+      kind: "invariant",
+      id: "with_tax",
+      verified_by: [],
+      ...more,
+    });
+    for (const more of [{}, { verified_by: [SPEC] }]) {
+      await bind(promise(more));
+      const none = await cli("check");
+      assert.match(none.out, /✗ 要件とモデルの対応\n\s+with_tax を確かめるモデルがありません/);
+      assert.equal((await cli("pin")).code, 1);
+    }
+    await bind(promise({ unverified: [{ reason: "今は破れている" }] }));
+    await pin();
+    assert.match(
+      (await cli("check")).out,
+      /✓ 要件とモデルの対応\n\s+モデルで確かめない: with_tax: 今は破れている\n/,
+    );
+    await bind(promise({ verified_by: [file("test/price.test.ts")] }));
+    assert.match(
+      (await cli("check")).out,
+      /✓ 要件と.*\n.*with_tax: test\/price\.test\.ts で確かめる/,
+    );
+
+    // One that is there in part is told too, and so is a requirement's.
+    await writeFile(
+      join(root, "bound.json"),
+      JSON.stringify([{ ...takes(), unverified: [{ reason: "待つ長さは見ていない" }] }]),
+    );
+    assert.match((await cli("check")).out, /✓ 要件と.*\n\s+.*take_a_seat: 待つ長さは見ていない/);
+  });
+
+  test("pin tells what it recorded, not what it is there to settle; a product can wait", async () => {
     const { root, cli } = await project();
+    const first = await cli("pin");
+    assert.equal(first.code, 0, first.out);
+    assert.doesNotMatch(first.out, /✗/);
+    assert.match(
+      first.out,
+      /記録しました:\n\s+\.ael\/seat\.k\n\s+\.quintael\/models\/seat\.qnt\n\n次: .*generate/,
+    );
+    assert.match((await cli("pin")).out, /変わったものはありません/);
+    await writeFile(join(root, ".ael/seat.k"), "a person");
+    assert.match((await cli("pin")).out, /記録しました:\n\s+\.ael\/seat\.k\n\n/);
+
+    assert.equal((await cli("generate")).code, 0);
+    await writeFile(
+      join(root, ".quintael/config.yml"),
+      `${CONFIG}test: echo product-ran && exit 3\n`,
+    );
+    assert.equal((await cli("check")).code, 1);
+    const without = await cli("check", "--no-test");
+    assert.equal(without.code, 0, without.out);
+    assert.match(without.out, /製品は流していません/);
+    assert.doesNotMatch(without.out, /product-ran|次:/);
+  });
+
+  test("init leaves what is there as it is", async () => {
+    const { root, cli, models } = await project();
+    await rm(models, { recursive: true });
+    assert.equal((await cli("init")).out.trim(), "作成: .quintael/models/");
     const skill = join(root, ".claude/skills/quintael-ael/SKILL.md");
     assert.equal((await cli("init")).out.trim(), "もう揃っています");
     await writeFile(skill, "mine\n");

@@ -14,13 +14,14 @@ import { hasTests, leftOver, removeSuite, suiteDir, writeSuite } from "./suite.t
 const USAGE = `quintael <command>
 
   init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（手で直したものは書き換えない）
-  check [モデル…] [--all]                   要件・モデル・テスト群・製品を確かめる（書き換えない）
+  check [モデル…] [--all] [--no-test]       要件・モデル・テスト群・製品を確かめる（書き換えない）
   pin                                       要件・対応・モデルの穴が無ければ、今の内容で決まりと記録する（ael pin）
   generate [モデル…]                        モデルからテスト群を作る（前のものは置き換える）
 
   --skills           スキルの場所（省くと .claude/skills）
   --renew-skills     手で直したスキルも、新しいもので上書きする
   --all              変わっていないモデルも、もう一度調べる（CI 向け）
+  --no-test          設定の test があっても、製品を流さない（製品がまだ無いとき）
   --max-steps <数>   check で、一つの手順の長さを設定の代わりに使う
   --max-samples <数> check で、試す手順の数を設定の代わりに使う
   --seed <数>        設定の seed の代わりに使う。random なら毎回変え、使った種を出す
@@ -34,9 +35,12 @@ function rootOf(from: string): string {
   }
 }
 
+/** What has to be right before it can be pinned. */
+const STOPS_PIN: Outcome["step"][] = ["spec", "model"];
+
 const KNOWS: Record<string, string[]> = {
   init: ["skills", "renew-skills"],
-  check: ["all", "max-steps", "max-samples", "seed"],
+  check: ["all", "no-test", "max-steps", "max-samples", "seed"],
   pin: ["seed"],
   generate: ["seed"],
 };
@@ -50,6 +54,7 @@ async function main(argv: string[]): Promise<number> {
       skills: { type: "string" },
       "renew-skills": { type: "boolean" },
       all: { type: "boolean" },
+      "no-test": { type: "boolean" },
       "max-steps": { type: "string" },
       "max-samples": { type: "string" },
       seed: { type: "string" },
@@ -152,10 +157,11 @@ async function main(argv: string[]): Promise<number> {
 
   const outcomes: Outcome[] = [];
   const add = (o: Outcome) => {
-    tell(o);
+    // To pin is what settles the rest: it is not wrong yet.
+    if (command !== "pin" || STOPS_PIN.includes(o.step)) tell(o);
     outcomes.push(o);
   };
-  const { outcomes: said, shown, settled } = await checkSpec(config, models);
+  const { outcomes: said, shown, settled, pending } = await checkSpec(config, models);
   said.forEach(add);
   // What the models must hold is read from it, so without it there is nothing to go on with.
   for (const model of shown ? chosen : [])
@@ -169,11 +175,13 @@ async function main(argv: string[]): Promise<number> {
     ))
       add(o);
   if (command === "pin") {
-    if (outcomes.some((o) => !o.ok && (o.step === "spec" || o.step === "model"))) {
+    if (outcomes.some((o) => !o.ok && STOPS_PIN.includes(o.step))) {
       console.log(`\n記録しませんでした。\n次: ${nextStep(outcomes, true)}`);
       return 1;
     }
-    console.log(`\n${await pin(config.root)}\n\n次: quintael generate を実行してください`);
+    await pin(config.root);
+    const what = pending.length > 0 ? ["記録しました:", ...pending] : ["変わったものはありません"];
+    console.log(`\n${what.join("\n    ")}\n\n次: quintael generate を実行してください`);
     return 0;
   }
   const old = positionals.length > 0 ? [] : await leftOver(config, models);
@@ -184,10 +192,11 @@ async function main(argv: string[]): Promise<number> {
       ok: false,
       detail: old.map((dir) => `${relative(config.root, dir)}（quintael generate で消えます）`),
     });
-  if (config.test) add(await checkProduct(config.root, config.test));
+  if (values["no-test"]) console.log("- 製品は流していません（--no-test）");
+  else if (config.test) add(await checkProduct(config.root, config.test));
   const next =
     nextStep(outcomes, models.length > 0) ??
-    (!config.test && chosen.some(hasTests)
+    (!config.test && !values["no-test"] && chosen.some(hasTests)
       ? `テスト群はまだ製品で流れていません。流すコマンドを ${CONFIG} の test に書いてください`
       : undefined);
   if (next) console.log(`\n次: ${next}`);

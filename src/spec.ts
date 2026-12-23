@@ -19,6 +19,8 @@ export interface Spec {
   shown: Map<string, Shown[]> | undefined;
   /** Models whose Quint files, and all they stand for, are as they were pinned. */
   settled: Set<string>;
+  /** The files that `ael pin` would record anew. */
+  pending: string[];
 }
 
 interface Key {
@@ -27,7 +29,11 @@ interface Key {
 }
 interface Entity {
   entity: { key: Key; loc: { file: string } };
-  impl_binding?: { verified_by?: { kind: string; path?: string; purpose?: string }[] };
+  impl_binding?: {
+    verified_by?: { kind: string; path?: string; purpose?: string }[];
+    /** Why something is not verified, as `impl.Gap` tells it. */
+    unverified?: { reason: string }[];
+  };
 }
 interface Diagnostic {
   severity: string;
@@ -77,7 +83,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
     },
   ];
   if (found === undefined || entities === undefined)
-    return { outcomes, shown: undefined, settled: new Set() };
+    return { outcomes, shown: undefined, settled: new Set(), pending: [] };
 
   const link = links(config, models, entities);
   outcomes.push({
@@ -87,7 +93,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
     detail: [...link.wrong, ...link.notes],
   });
   // AEL does not look at the pins while the spec itself is wrong: silence says nothing then.
-  if (wrong.length > 0) return { outcomes, shown: link.shown, settled: new Set() };
+  if (wrong.length > 0) return { outcomes, shown: link.shown, settled: new Set(), pending: [] };
   const pending = found.filter(unpinned).map((d) => /`([^`]+)`/.exec(d.message)?.[1] ?? d.message);
   // The text of a requirement alone: only a person or an AI can tell whether the model is still right.
   const files = [...new Set(pending)].sort().map((f) => {
@@ -123,7 +129,14 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
       ![...own, ...from.map((e) => e.entity.loc.file)].some((f) => pending.includes(f))
     );
   });
-  return { outcomes, shown: link.shown, settled: new Set(settled.map((m) => m.name)) };
+  return {
+    outcomes,
+    shown: link.shown,
+    settled: new Set(settled.map((m) => m.name)),
+    pending: [...new Set(none ? entities.flatMap(filesOf) : pending)]
+      .filter((f) => f !== undefined)
+      .sort(),
+  };
 }
 
 const pathOf = (config: Config, file: string) => posix.join(config.models, file);
@@ -134,7 +147,7 @@ const filesOf = (e: Entity) => (e.impl_binding?.verified_by ?? []).map((v) => v.
 function links(config: Config, models: Model[], entities: Entity[]) {
   const shown = new Map<string, Shown[]>(models.map((m) => [m.name, []]));
   const wrong: string[] = [];
-  const alone: string[] = [];
+  const notes: string[] = [];
   const texts = new Set<string>();
   for (const e of entities) {
     const { kind, id } = e.entity.key;
@@ -153,7 +166,19 @@ function links(config: Config, models: Model[], entities: Entity[]) {
           `${id}: impl.file("${v.path}") の二つ目の引数（purpose）には、モデルでの${kind === "invariant" ? "約束" : "場面"}の名前だけを書いてください`,
         );
     }
-    if (!any && kind === "invariant") alone.push(id);
+    const gaps = (e.impl_binding?.unverified ?? []).map((g) => g.reason.trim());
+    notes.push(...gaps.map((reason) => `モデルで確かめない: ${id}: ${reason}`));
+    if (any || gaps.length > 0 || kind !== "invariant") continue;
+    // Something else may well verify it. The text of the spec itself is no such thing.
+    const others = (e.impl_binding?.verified_by ?? []).filter((v) => !v.path?.startsWith(".ael/"));
+    if (others.length > 0)
+      notes.push(
+        `モデルで確かめない: ${id}: ${others.map((v) => v.path ?? v.kind).join(", ")} で確かめる`,
+      );
+    else
+      wrong.push(
+        `${id} を確かめるモデルがありません。モデルの約束を verified_by に挙げるか、モデルにしない理由を unverified = [impl.Gap { reason = "..." }] に書いてください`,
+      );
   }
   // A file no entry names is pinned by none, and could change without anyone being told.
   const named = new Set(entities.flatMap(filesOf));
@@ -163,16 +188,11 @@ function links(config: Config, models: Model[], entities: Entity[]) {
   for (const f of [...texts].sort())
     if (!named.has(f))
       wrong.push(`${f} の要件のどれか一つの verified_by に、impl.file("${f}") も挙げてください`);
-  const notes =
-    alone.length > 0
-      ? [`モデルで確かめない性質: ${alone.join(", ")}（状態や順番が絡まないなら、このままでよい）`]
-      : [];
   return { shown, wrong, notes };
 }
 
 /** What `ael pin` does, and nothing else. */
-export async function pin(root: string): Promise<string> {
+export async function pin(root: string): Promise<void> {
   const r = await ael(root, ["pin"]);
   if (r.code !== 0) throw new Error(`ael pin が失敗しました:\n${r.out.trim()}`);
-  return r.out.trim();
 }

@@ -4,7 +4,7 @@ import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ael, installAel, removeAel } from "./ael.ts";
-import { CONFIG, HOME } from "./config.ts";
+import { CONFIG, HOME, loadConfig } from "./config.ts";
 import { readyQuint } from "./quint.ts";
 
 const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
@@ -63,6 +63,13 @@ export async function init(root: string, skills: string, renew: boolean): Promis
   if (!(await readdir(join(root, ".ael"))).some((f) => f.endsWith(".k")))
     await put(".ael/system.k", WHOLE);
   if (!existsSync(join(root, CONFIG))) await put(CONFIG, START);
+  // Git keeps no empty directory, so one is made again in a clone. A config that cannot be read is
+  // for `check` to tell.
+  const models = (await loadConfig(root).catch(() => undefined))?.models;
+  if (models !== undefined && !existsSync(join(root, models))) {
+    await mkdir(join(root, models), { recursive: true });
+    said.push(`作成: ${models}/`);
+  }
   if ((await read(`${HOME}/.gitignore`)) === undefined) await put(`${HOME}/.gitignore`, "bin/\n");
 
   const before = placedIn(await read(PLACED));
