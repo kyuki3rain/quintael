@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { availableParallelism, tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { code } from "./config.ts";
 
 const require = createRequire(import.meta.url);
@@ -107,17 +107,59 @@ export interface Parsed {
   range(node: Node): [number, number];
 }
 
+/**
+ * What is wrong with a file, if Quint cannot read it: one line for each thing. Asked to write the
+ * tree to a file, Quint writes that there too and says nothing. `names` has what a file is called
+ * where it goes by another name here.
+ */
+async function wrongWith(
+  file: string,
+  ir: string,
+  more: string[] = [],
+  names: Record<string, string> = {},
+): Promise<string[]> {
+  const r = await quint(["parse", file, "--out", ir, ...more]);
+  if (r.code === 0) return [];
+  try {
+    const { errors } = JSON.parse(await readFile(ir, "utf8")) as {
+      errors: {
+        explanation: string;
+        locs: { source: string; start: { line: number; col: number } }[];
+      }[];
+    };
+    const told = errors.map(({ explanation, locs }) => {
+      const at = locs.map(({ source, start }) => {
+        const name = basename(source);
+        // Quint counts both from 0.
+        return `${names[name] ?? name}:${start.line + 1}:${start.col + 1}`;
+      });
+      return at.length > 0 ? `${at.join(", ")}: ${explanation}` : explanation;
+    });
+    if (told.length > 0) return told;
+  } catch {
+    // Nothing to read there: what it said is all there is.
+  }
+  return [r.out.trim()];
+}
+
 export const parse = (
   text: string,
   module: string,
   imports: Record<string, string>,
 ): Promise<Parsed> =>
   inTemp(async (dir) => {
-    const file = join(dir, "quintael-m.qnt");
+    const own = "quintael-m.qnt";
     const [ir, map] = [join(dir, "ir.json"), join(dir, "map.json")];
-    await writeFile(file, text);
-    const r = await quint(["parse", file, "--out", ir, "--source-map", map]);
-    if (r.code !== 0) throw new Error(`${module}.qnt を読めません:\n${r.out.trim()}`);
+    await writeFile(join(dir, own), text);
+    // Quint goes on without what it cannot read in a file that is imported, and does not say so:
+    // each is read by itself too, and told first, since the model may only lack what was left out.
+    const [ofModel, ...ofImports] = await Promise.all([
+      wrongWith(join(dir, own), ir, ["--source-map", map], { [own]: `${module}.qnt` }),
+      ...Object.keys(imports).map((f, i) => wrongWith(join(dir, f), join(dir, `import-${i}.json`))),
+    ]);
+    const first = [...new Set(ofImports.flat())];
+    const wrong = first.length > 0 ? first : ofModel;
+    if (wrong.length > 0) throw new Error(`${module}.qnt を読めません:\n${wrong.join("\n")}`);
     const tree = JSON.parse(await readFile(ir, "utf8")) as {
       modules: { name: string; declarations: Node[] }[];
     };

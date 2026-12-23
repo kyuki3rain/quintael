@@ -310,6 +310,37 @@ describe("quintael", { concurrency: 3 }, () => {
     await told("action step", "action stop", /seat\.qnt に step が無く/);
   });
 
+  test("a model that cannot be read is told why and where, also in a file it imports", async () => {
+    const { cli, models } = await project();
+    const told = async (file: string, text: string, why: RegExp) => {
+      await writeFile(join(models, file), text);
+      const r = await cli("check");
+      assert.equal(r.code, 1);
+      assert.match(r.out, why);
+      assert.doesNotMatch(r.out, /quintael-m/);
+    };
+    // Its own names may not be Quint's.
+    await told(
+      "seat.qnt",
+      seat().replace("module seat {", "module seat {\n  pure val next = 1"),
+      /seat\.qnt を読めません:\n\s+seat\.qnt:2:\d+: .*'next' is redefined/,
+    );
+    await told(
+      "seat.qnt",
+      seat().replace("result' = Quiet }", "result' = }"),
+      /seat\.qnt を読めません:\n\s+seat\.qnt:6:\d+: .*QNT000/,
+    );
+    await writeFile(
+      join(models, "seat.qnt"),
+      seat().replace("module seat {", 'module seat {\n  import people.* from "./people"'),
+    );
+    await told(
+      "people.qnt",
+      "module people {\n  pure val =\n}\n",
+      /seat\.qnt を読めません:\n\s+people\.qnt:\d+:\d+: .*QNT000/,
+    );
+  });
+
   test("a requirement changed alone stays an error until pinned; so does a test changed by hand", async () => {
     const { root, cli, tests, files, pin } = await project();
     await pin();
