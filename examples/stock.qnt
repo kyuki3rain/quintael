@@ -41,12 +41,12 @@ module stock {
 
   def count(s: Status): int = USERS.filter(u => orders.get(u) == s).size()
   // 在庫は消えも増えもしない
-  val stockAddsUp = free + count(Held) + count(Paid) == STOCK
+  invariant stockAddsUp = free + count(Held) + count(Paid) == STOCK
   // 在庫より多くは売らない
-  val neverOversold = count(Paid) <= STOCK and free >= 0
+  invariant neverOversold = count(Paid) <= STOCK and free >= 0
   // 購入できるのは、確保しているときだけ
-  val payNeedsHold = (last.op == Pay and last.result == Ok) implies orders.get(last.user) == Paid
+  invariant payNeedsHold = (last.op == Pay and last.result == Ok) implies orders.get(last.user) == Paid
   // 探した中で一度は起きるはずの場面
-  val soldOut = last.result == SoldOut
-  val tooLate = last.result == TooLate
+  observation soldOut = last.result == SoldOut
+  observation tooLate = last.result == TooLate
 }

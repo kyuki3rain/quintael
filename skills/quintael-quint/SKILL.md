@@ -41,9 +41,9 @@ module seat {
     else all { holder' = holder, result' = NotYours }
 
   // 守る約束（AEL の invariant.taken_by_someone）
-  val takenBySomeone = result == Taken implies holder != ""
+  invariant takenBySomeone = result == Taken implies holder != ""
   // 一度は起きるはずの場面（AEL の requirement.take_a_seat）
-  val someoneWaits = result == Taken
+  observation someoneWaits = result == Taken
 
   // 外からできること
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who) } }
@@ -69,7 +69,7 @@ impl.Bind(ref.invariant("taken_by_someone")) {
 }
 ```
 
-- 二つ目の引数には、モデルでの名前だけを書く。性質にはいつも成り立つ約束、要件には一度は起きるはずの場面。場面が二つ以上なら `impl.file` を並べる。
+- 二つ目の引数には、モデルでの名前だけを書く。性質にはいつも成り立つ約束（`invariant`）、要件には一度は起きるはずの場面（`observation`）。場面が二つ以上なら `impl.file` を並べる。
 - **その要件が書かれているファイル自身も挙げる。** 要件の文が変わったことに気づくため。
 - import される共通のファイルも、どれかの `verified_by` に挙げる。
 

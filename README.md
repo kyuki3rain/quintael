@@ -69,11 +69,13 @@ test: npm test       # check の最後に流す
 action init = ...
 // 外からできること。値を名前の付いた集合から選び、操作を並べる
 action step = { nondet u = USERS.oneOf() any { order(u), pay(u), wait } }
+invariant neverOversold = ...     // いつも成り立つ
+observation soldOut = ...         // 一度は起きるはず
 // 要件の上で、使う人が知れること（省ける）
 val _observed = ["free", "last.result"]
 ```
 
-- `init` と `step` は Quint の標準の書き方です。操作の中では値を選ばず、`step` で選んで渡します。
+- `init`、`step`、`invariant`、`observation` は Quint の標準の書き方です。モデルにある `invariant`（いつも成り立つ約束）と `observation`（一度は起きるはずの場面）は、全部確かめます。操作の中では値を選ばず、`step` で選んで渡します。
 - `_observed` だけは Quintael が決めた名前です。モデルの変数か、その中の項目の名前を並べます。違いがそこに現れるまで続く手順をテストに選ぶので、内部だけのずれも見つけやすくなります。省くと全部の変数です。実装の都合では選びません。
 - 隣のファイルを `import ... from "./名前"` で読み込めます。`step` の無いファイルは、読み込まれるだけの部品として扱います。
 - 二つのモデルにまたがる約束は、両方を import する小さなモデルに書きます。状態を持つモデルを import したモデルは約束だけを確かめ、テスト群は作りません。
@@ -93,8 +95,8 @@ impl.Bind(ref.invariant("never_oversold")) {
 ```
 
 - 二つ目の引数（`purpose`）に、モデルの中の名前を書きます。
-  - 性質（`Invariant`）には、**いつも成り立つ約束**の名前。破れる手順があればエラーです。
-  - 要件（`Requirement`）には、**一度は起きるはずの場面**の名前。一度も起きなければエラーです。省けます。二つ以上あれば `impl.file` を並べます。
+  - 性質（`Invariant`）には、**いつも成り立つ約束**（`invariant`）の名前。破れる手順があればエラーです。
+  - 要件（`Requirement`）には、**一度は起きるはずの場面**（`observation`）の名前。一度も起きなければエラーです。省けます。二つ以上あれば `impl.file` を並べます。
 - **自分が書かれているファイルも挙げます。** AEL が pin するのは `verified_by` に挙げたファイルなので、こうすると要件の文が変わったことにも気づけます。
 - import される共通のファイルも、どこかに挙げます。
 - pin はファイル単位なので、要件のファイルはモデルごとに分けます（`.ael/stock.k` と `stock.qnt`）。

@@ -1,5 +1,6 @@
 import type { Model } from "./config.ts";
 import { expressions, type Node, type Parsed, parse, reachable } from "./quint.ts";
+import type { Shown } from "./spec.ts";
 
 /** A model with its variables and what its `step` says of it, read from its syntax. */
 export interface Driven extends Model {
@@ -12,12 +13,15 @@ export interface Driven extends Model {
    * where a difference shows there, not in something only the model knows.
    */
   observed: string[];
+  /** Its `invariant` definitions, which always hold, and its `observation` ones, which come about. */
+  invariants: string[];
+  observations: string[];
 }
 
 const RESERVED = ["init", "step", "same"];
 
-/** Reads a model, and makes sure it is one Quintael can drive. `named` must be defined in it. */
-export async function drive(model: Model, named: string[] = []): Promise<Driven> {
+/** Reads a model, and makes sure it is one Quintael can drive. What AEL has it show must be there. */
+export async function drive(model: Model, shown: Shown[] = []): Promise<Driven> {
   const parsed = await parse(model.text, model.name, model.imports);
   const defs = new Map(
     parsed.declarations.filter((d) => d.kind === "def").map((d) => [d.name ?? "", d]),
@@ -25,14 +29,28 @@ export async function drive(model: Model, named: string[] = []): Promise<Driven>
   const fail = (what: string): never => {
     throw new Error(`${model.name}.qnt: ${what}`);
   };
-  for (const name of ["init", "step", ...named]) if (!defs.has(name)) fail(`${name} がありません`);
+  for (const name of ["init", "step", ...shown.map((s) => s.def)])
+    if (!defs.has(name)) fail(`${name} がありません`);
+  for (const { id, kind, def } of shown) {
+    const as = kind === "invariant" ? "invariant" : "observation";
+    if (defs.get(def)?.qualifier !== as)
+      fail(`${id} が指す ${def} は、${as} ${def} = ... の形で書いてください`);
+  }
+  const all = (as: string) => [...defs].filter(([, d]) => d.qualifier === as).map(([name]) => name);
   const operations = operationsOf(parsed, defs, fail);
   const vars = parsed.declarations.filter((d) => d.kind === "var").map((d) => d.name ?? "");
   for (const d of reachable(parsed, ["init", ...Object.keys(operations)]))
     for (const e of expressions(d.expr))
       if (e.opcode === "oneOf")
         fail(`${d.name} の中で値を選んでいます。外から渡す引数にし、step で選んでください`);
-  return { ...model, operations, vars, observed: observedOf(defs, vars, fail) };
+  return {
+    ...model,
+    operations,
+    vars,
+    observed: observedOf(defs, vars, fail),
+    invariants: all("invariant"),
+    observations: all("observation"),
+  };
 }
 
 /** `_observed`: names of variables, or of parts of them. All of the variables when not told. */

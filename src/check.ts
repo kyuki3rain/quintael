@@ -36,19 +36,12 @@ export async function checkModel(
       };
       return [looked, ...(await checkTests(config, model))];
     }
-    const driven = await drive(
-      { ...model, ...effort },
-      shown.map((s) => s.def),
-    );
-    const defs = (kind: Shown["kind"]) => [
-      ...new Set(shown.filter((s) => s.kind === kind).map((s) => s.def)),
-    ];
-    const label = (def: string) =>
-      `${shown
-        .filter((s) => s.def === def)
-        .map((s) => s.id)
-        .join(", ")}（${def}）`;
-    const { holes, never } = await findHoles(driven, defs("invariant"), defs("requirement"), seed);
+    const driven = await drive({ ...model, ...effort }, shown);
+    const label = (def: string) => {
+      const ids = shown.filter((s) => s.def === def).map((s) => s.id);
+      return ids.length > 0 ? `${ids.join(", ")}（${def}）` : `${def} `;
+    };
+    const { holes, never } = await findHoles(driven, seed);
     const detail = [
       ...holes.flatMap((h) => [
         `${label(h.promise)}が破れる手順:`,

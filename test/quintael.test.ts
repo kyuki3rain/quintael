@@ -23,8 +23,8 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action leave(who: str): bool =
     if (${leave}) all { holder' = "", result' = Ok }
     else all { holder' = holder, result' = NotYours }
-  val own_leaves = result == NotYours implies holder != ""
-  val someoneWaits = result == Taken
+  invariant taken = result == Taken implies holder != ""
+  observation someoneWaits = result == Taken
   val _observed = ["result"]
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
@@ -168,7 +168,11 @@ describe("quintael", { concurrency: 3 }, () => {
   });
 
   test("a broken promise is shown as the way there, by the invariant it stands for", async () => {
-    const { root, cli, bind } = await project();
+    const { root, cli, bind } = await project(
+      seat(undefined, '  invariant own_leaves = result == NotYours implies holder != ""\n'),
+    );
+    // What the model says always holds is looked at whether or not AEL names it.
+    assert.match((await cli("check")).out, /own_leaves が破れる手順:/);
     const invariant = (id: string, ...verified_by: object[]) => ({
       kind: "invariant",
       id,
@@ -190,6 +194,8 @@ describe("quintael", { concurrency: 3 }, () => {
 
     await bind(invariant("own", file(SEAT, "nowhere"), SPEC));
     assert.match((await cli("check")).out, /seat\.qnt: nowhere がありません/);
+    await bind(invariant("own", file(SEAT, "someoneWaits"), SPEC));
+    assert.match((await cli("check")).out, /own が指す someoneWaits は、invariant someoneWaits =/);
     await bind(invariant("own", file(SEAT), SPEC));
     assert.match((await cli("check")).out, /✗ 要件とモデルの対応[\s\S]*（purpose）には/);
     await bind(invariant("own", file(SEAT, "own_leaves")));
@@ -217,7 +223,7 @@ describe("quintael", { concurrency: 3 }, () => {
   action init = all { S::init, paid' = Set() }
   action sit(who: str): bool = all { S::take(who), paid' = paid }
   action pay(who: str): bool = all { S::holder' = S::holder, S::result' = S::result, paid' = paid.union(Set(who)) }
-  val onlySeated = paid.forall(p => S::holder == p)
+  invariant onlySeated = paid.forall(p => S::holder == p)
   action step = { nondet w = WHO.oneOf() any { sit(w), pay(w) } }
 }
 `.replace("S::holder' = S::holder, S::result' = S::result", "S::keep"),
@@ -225,8 +231,8 @@ describe("quintael", { concurrency: 3 }, () => {
     await writeFile(
       join(models, "seat.qnt"),
       (await readFile(join(models, "seat.qnt"), "utf8")).replace(
-        "  val own_leaves",
-        "  action keep = all { holder' = holder, result' = result }\n  val own_leaves",
+        "  invariant taken",
+        "  action keep = all { holder' = holder, result' = result }\n  invariant taken",
       ),
     );
     await bind(
@@ -251,7 +257,10 @@ describe("quintael", { concurrency: 3 }, () => {
   });
 
   test("what the search never reached, or cannot search, is not taken for good", async () => {
-    const never = await project(seat("holder == who", '  val third = holder == "c"\n'), "third");
+    const never = await project(
+      seat("holder == who", '  observation third = holder == "c"\n'),
+      "third",
+    );
     assert.match(
       (await never.cli("check")).out,
       /✗ モデル seat[\s\S]*take_a_seat（third）の場面が一度も起きません/,
