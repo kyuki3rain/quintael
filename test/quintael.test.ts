@@ -83,7 +83,7 @@ async function project(model = seat(), scene?: string) {
     const r = await cli("pin");
     assert.equal(r.code, 0, r.out);
   };
-  const tests = join(root, ".quintael/tests/seat");
+  const tests = join(root, ".quintael/testcases/seat");
   const files = async () => (await readdir(tests)).filter((f) => f.endsWith(".itf.json"));
   return { root, cli, models, tests, files, bind, pin };
 }
@@ -198,8 +198,14 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("check")).out, /own が指す someoneWaits は、invariant someoneWaits =/);
     await bind(invariant("own", file(SEAT), SPEC));
     assert.match((await cli("check")).out, /✗ 要件とモデルの対応[\s\S]*（purpose）には/);
+    // One entry naming the file it is in is enough for the others there; with none, it is asked for.
     await bind(invariant("own", file(SEAT, "own_leaves")));
-    assert.match((await cli("check")).out, /own: verified_by に、自分のファイル/);
+    assert.match((await cli("check")).out, /✓ 要件とモデルの対応/);
+    await writeFile(
+      join(root, "bound.json"),
+      JSON.stringify([invariant("own", file(SEAT, "own_leaves"))]),
+    );
+    assert.match((await cli("check")).out, /\.ael\/seat\.k の要件のどれか一つの verified_by に/);
   });
 
   test("a model is made of the files it imports, and one of others is searched whole", async () => {

@@ -50,9 +50,9 @@ const unpinned = (d: Diagnostic) => /^drift\/|^pin\/needs-update$/.test(d.rule);
 /**
  * What AEL says, sorted by what to do about it, and whether each model stands for what AEL says it
  * does. AEL is where that is written: `verified_by` names the model's file, and `purpose` the
- * definition in it, which a requirement may do without. It names the entry's own file in `.ael/`
- * too: AEL pins what is named there, so a changed text stays an error until it is pinned again,
- * commits or not.
+ * definition in it, which a requirement may do without. One of the entries in a file of `.ael/`
+ * names that file too: AEL pins what is named there, so a changed text stays an error until it is
+ * pinned again, commits or not.
  */
 export async function checkSpec(config: Config, models: Model[]): Promise<Spec> {
   const { root } = config;
@@ -132,12 +132,11 @@ function links(config: Config, models: Model[], entities: Entity[]) {
   const shown = new Map<string, Shown[]>(models.map((m) => [m.name, []]));
   const wrong: string[] = [];
   const alone: string[] = [];
+  const texts = new Set<string>();
   for (const e of entities) {
     const { kind, id } = e.entity.key;
     const { file } = e.entity.loc;
-    const modelled = filesOf(e).some((f) => f?.startsWith(`${config.models}/`));
-    if (modelled && !filesOf(e).includes(file))
-      wrong.push(`${id}: verified_by に、自分のファイル impl.file("${file}") も挙げてください`);
+    if (filesOf(e).some((f) => f?.startsWith(`${config.models}/`))) texts.add(file);
     if (kind !== "invariant" && kind !== "requirement") continue;
     let any = false;
     for (const v of e.impl_binding?.verified_by ?? []) {
@@ -157,6 +156,10 @@ function links(config: Config, models: Model[], entities: Entity[]) {
   const named = new Set(entities.flatMap(filesOf));
   for (const f of [...new Set(models.flatMap((m) => filesOfModel(config, m)))].sort())
     if (!named.has(f)) wrong.push(`${f} を verified_by に挙げている要件も性質もありません`);
+  // Pins are for whole files, so one entry naming the text is enough for all that are in it.
+  for (const f of [...texts].sort())
+    if (!named.has(f))
+      wrong.push(`${f} の要件のどれか一つの verified_by に、impl.file("${f}") も挙げてください`);
   const notes =
     alone.length > 0
       ? [`モデルで確かめない性質: ${alone.join(", ")}（状態や順番が絡まないなら、このままでよい）`]

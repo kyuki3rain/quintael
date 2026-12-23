@@ -33,7 +33,7 @@ export const hasTests = (model: Model) =>
 const render = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 export const suiteDir = (config: Config, model: Model) =>
-  join(config.root, config.tests, model.name);
+  join(config.root, config.testcases, model.name);
 
 const filesIn = async (dir: string) =>
   (await readdir(dir).catch(() => [])).filter((f) => f.endsWith(TRACE)).sort();

@@ -10,7 +10,7 @@ export interface Config {
   /** Where the models are: the `.qnt` files with a `step`. The others are what they import. */
   models: string;
   /** Where the generated tests go, a directory for each model. */
-  tests: string;
+  testcases: string;
   /** Run last by `check`, if there is one. */
   test?: string;
   steps: number;
@@ -48,7 +48,7 @@ export async function loadConfig(root: string): Promise<Config> {
   const path = join(root, CONFIG);
   const y = await readMap(path, [
     "models",
-    "tests",
+    "testcases",
     "test",
     "steps",
     "samples",
@@ -83,7 +83,7 @@ export async function loadConfig(root: string): Promise<Config> {
   return {
     root,
     models: text("models", `${HOME}/models`),
-    tests: text("tests", `${HOME}/tests`),
+    testcases: text("testcases", `${HOME}/testcases`),
     ...(test === "" ? {} : { test }),
     steps: count("steps", 10),
     samples: count("samples", 20000),

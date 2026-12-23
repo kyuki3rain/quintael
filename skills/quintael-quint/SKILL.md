@@ -80,12 +80,12 @@ impl.Bind(ref.requirement("take_a_seat")) {
     verified_by = [impl.file(".quintael/models/seat.qnt", "someoneWaits"), impl.file(".ael/seat.k")]
 }
 impl.Bind(ref.invariant("taken_by_someone")) {
-    verified_by = [impl.file(".quintael/models/seat.qnt", "takenBySomeone"), impl.file(".ael/seat.k")]
+    verified_by = [impl.file(".quintael/models/seat.qnt", "takenBySomeone")]
 }
 ```
 
 - 二つ目の引数には、モデルでの名前だけを書く。性質にはいつも成り立つ約束（`invariant`）、要件には一度は起きるはずの場面（`observation`）。場面が二つ以上なら `impl.file` を並べる。
-- **その要件が書かれているファイル自身も挙げる。** 要件の文が変わったことに気づくため。
+- **要件のファイル自身を、その中の最初の一つに挙げる**（上の `impl.file(".ael/seat.k")`）。ファイルごとに一回でよい。どの要件の文が変わっても気づくため。
 - import される共通のファイルも、どれかの `verified_by` に挙げる。
 
 ## 書き方の決まり

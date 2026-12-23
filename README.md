@@ -52,7 +52,7 @@ quintael check --seed random                       # 毎回違う手順を。使
 ```yaml
 # .quintael/config.yml
 models: .quintael/models
-tests: .quintael/tests
+testcases: .quintael/testcases   # generate が作る、手順と期待する値の JSON
 steps: 10            # check で探す、一つの手順の長さ
 samples: 20000       # check で試す手順の数
 seed: 1              # random にすると毎回変わり、使った種を出力とテスト群に残す
@@ -92,14 +92,14 @@ impl.Bind(ref.requirement("hold_then_buy")) {
     verified_by = [impl.file(".quintael/models/stock.qnt", "soldOut"), impl.file(".ael/stock.k")]
 }
 impl.Bind(ref.invariant("never_oversold")) {
-    verified_by = [impl.file(".quintael/models/stock.qnt", "neverOversold"), impl.file(".ael/stock.k")]
+    verified_by = [impl.file(".quintael/models/stock.qnt", "neverOversold")]
 }
 ```
 
 - 二つ目の引数（`purpose`）に、モデルの中の名前を書きます。
   - 性質（`Invariant`）には、**いつも成り立つ約束**（`invariant`）の名前。破れる手順があればエラーです。
   - 要件（`Requirement`）には、**一度は起きるはずの場面**（`observation`）の名前。一度も起きなければエラーです。省けます。二つ以上あれば `impl.file` を並べます。
-- **自分が書かれているファイルも挙げます。** AEL が pin するのは `verified_by` に挙げたファイルなので、こうすると要件の文が変わったことにも気づけます。
+- **要件のファイル自身も、その中のどれか一つに挙げます**（上の `impl.file(".ael/stock.k")`）。AEL が pin するのは `verified_by` に挙げたファイルなので、こうすると、そのファイルのどの要件の文が変わっても気づけます。
 - import される共通のファイルも、どこかに挙げます。
 - pin はファイル単位なので、要件のファイルはモデルごとに分けます（`.ael/stock.k` と `stock.qnt`）。
 
