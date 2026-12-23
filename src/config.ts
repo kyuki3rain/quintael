@@ -16,8 +16,9 @@ export interface Config {
   steps: number;
   samples: number;
   seed: number | "random";
-  /** How many tests `generate` makes of each model. */
+  /** How many orders of operations `generate` tries of each model, and how many it keeps as tests. */
   traces: number;
+  keep: number;
 }
 
 /** A model as it is written: one Quint file, and what it imports. */
@@ -29,8 +30,9 @@ export interface Model {
   /** How long one order of operations is, and how many are tried. */
   steps: number;
   samples: number;
-  /** How many tests are made of it. */
+  /** How many are made for its tests, and how many of those are kept. */
   traces: number;
+  keep: number;
 }
 
 /** Quint without its comments, so that what is only written about is not taken for code. */
@@ -60,6 +62,7 @@ export async function loadConfig(root: string): Promise<Config> {
     "testcases",
     "test",
     ...Object.values(QUINT),
+    "keep",
     "seed",
   ]).catch((e) => {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
@@ -88,7 +91,8 @@ export async function loadConfig(root: string): Promise<Config> {
     steps: count(QUINT.steps, 20),
     samples: count(QUINT.samples, 20000),
     seed: seed as number | "random",
-    traces: count(QUINT.traces, 30),
+    traces: count(QUINT.traces, 1000),
+    keep: count("keep", 30),
   };
 }
 
@@ -108,6 +112,7 @@ export async function loadModels(config: Config): Promise<Model[]> {
       steps: config.steps,
       samples: config.samples,
       traces: config.traces,
+      keep: config.keep,
     });
   }
   const alone = files.find((f) => !models.some((m) => f === `${m.name}.qnt` || f in m.imports));

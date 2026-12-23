@@ -30,7 +30,7 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const CONFIG = "max-steps: 5\nmax-samples: 2000\nn-traces: 30\n";
+const CONFIG = "max-steps: 5\nmax-samples: 2000\nn-traces: 200\nkeep: 30\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -391,11 +391,11 @@ describe("quintael", { concurrency: 3 }, () => {
     // Settings that would give other tests make those there old.
     await writeFile(
       join(root, ".quintael/config.yml"),
-      "max-steps: 4\nmax-samples: 2000\nn-traces: 20\n",
+      "max-steps: 4\nmax-samples: 3000\nn-traces: 100\nkeep: 20\n",
     );
     assert.match(
       (await cli("check")).out,
-      /✗ テスト群 seat\n.*max-steps 5 → 4、n-traces 30 → 20（quintael generate）/,
+      /✗ テスト群 seat\n.*max-steps 5 → 4、n-traces 200 → 100、keep 30 → 20（quintael generate）/,
     );
     assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);

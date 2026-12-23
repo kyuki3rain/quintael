@@ -13,8 +13,8 @@ const TRACE = ".itf.json";
 
 const settingsOf = (model: Model) => ({
   [QUINT.steps]: model.steps,
-  [QUINT.samples]: model.samples,
   [QUINT.traces]: model.traces,
+  keep: model.keep,
 });
 
 /** What a model's tests were made from. */
