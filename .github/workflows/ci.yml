@@ -32,3 +32,8 @@ jobs:
         env:
           # For what Quint gets from GitHub: asked without it, the runner's shared address is often refused.
           GITHUB_TOKEN: ${{ github.token }}
+      # The example product, checked with the tool as it is built here.
+      - run: node ../../dist/cli.js init --skills ../../skills && node ../../dist/cli.js check --all
+        working-directory: examples/waitlist
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
