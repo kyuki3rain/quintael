@@ -35,7 +35,7 @@
     "pretest": "node test/ready.ts",
     "test": "node --test \"test/*.test.ts\"",
     "lint": "biome check .",
-    "prepack": "npm run build"
+    "prepare": "npm run build"
   },
   "dependencies": {
     "@informalsystems/quint": "0.35.0",
