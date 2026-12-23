@@ -33,11 +33,9 @@ export const findHoles = (model: Driven, seed: number): Promise<Findings> =>
       ...invariants.map((p) => `  invariant ${p} = M::${p}`),
       ...observations.map((o) => `  observation ${o} = M::${o}`),
     ];
-    // Said only to have Quint tell of a part that is not there.
-    const seen = model.observed.map((p, i) => `  val quintael_seen${i} = M::${p}`);
     await writeFile(
       file,
-      `${model.text}\nmodule quintael_drive {\n  import ${model.name} as M\n${ops.join("\n")}\n${[...watched, ...seen].join("\n")}\n  action init = M::init\n${anyOperation(model, "M")}\n}\n`,
+      `${model.text}\nmodule quintael_drive {\n  import ${model.name} as M\n${ops.join("\n")}\n${watched.join("\n")}\n  action init = M::init\n${anyOperation(model, "M")}\n}\n`,
     );
     const run = (steps: number, more: string[]) =>
       quint([

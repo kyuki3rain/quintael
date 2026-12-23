@@ -34,7 +34,10 @@ export async function checkModel(
         ok: true,
         detail: [],
       };
-      return [looked, ...(await checkTests(config, model))];
+      const tests = await checkTests(config, model);
+      // What to compare may be what changed: its names are looked up before `generate` is.
+      if (model.compare && tests.some((t) => !t.ok)) await drive(model, shown);
+      return [looked, ...tests];
     }
     const driven = await drive({ ...model, ...effort }, shown);
     const label = (def: string) => {

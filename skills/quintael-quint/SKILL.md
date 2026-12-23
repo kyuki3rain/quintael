@@ -47,13 +47,15 @@ module seat {
 
   // 外からできること
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who) } }
-  // 要件の上で、使う人が知れること
-  val _observed = ["result"]
 }
 ```
 
 - `step` には、名前を付けた集合から値を選ぶこと（`nondet`）と、操作を並べることだけを書く。条件や代入は操作の中に書く。
-- `_observed` には、変数か、その中の項目（`last.result`）の名前を並べる。要件を読んで、使う人が知れると言えるものだけにする。実装は見ない。省くと全部の変数。
+- 使う人が知れない変数（内部の記録など）があるなら、知れるものだけを `.quintael/generate.yml` に並べる。`config.yml` は人のものなので触らない。要件を読んで決め、実装は見ない。迷ったら入れる。テストの選び方に使うだけで、仕様ではない。
+
+```yaml
+seat: [result]   # モデルの変数か、その中の項目（last.result）
+```
 
 ## AEL に対応を書く
 

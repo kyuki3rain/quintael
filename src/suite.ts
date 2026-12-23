@@ -22,8 +22,8 @@ interface Record {
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 // Not how far was searched: tests stay right when only that is told otherwise.
-const madeFrom = ({ name, text, imports }: Model) =>
-  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports])).slice(0, 16);
+const madeFrom = ({ name, text, imports, compare }: Model) =>
+  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports, compare])).slice(0, 16);
 /**
  * A model of other models is there for the promises across them; the tests are theirs. Told from the
  * text, so that nothing has to be parsed to say that nothing changed.
@@ -75,7 +75,7 @@ export async function staleness(dir: string, model: Model): Promise<string | und
   const text = await readFile(join(dir, RECORD), "utf8").catch(() => undefined);
   if (text === undefined) return "テスト群がまだありません";
   const record = JSON.parse(text) as Record;
-  if (record.model !== madeFrom(model)) return "テスト群が今のモデルより古いです";
+  if (record.model !== madeFrom(model)) return "テスト群が今のモデルと設定より古いです";
   const files = await filesIn(dir);
   const same =
     files.join() === Object.keys(record.tests).sort().join() &&

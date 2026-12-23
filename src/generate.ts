@@ -128,7 +128,7 @@ function pair(model: Driven, b: Broken, n: string): { module: string; driver: st
     const p = params(Object.keys(args));
     return `  action ${op}${n}${p} = all { M::${op}${p}, B${n}::${op}${p} }`;
   });
-  const same = model.observed.map((v) => `M::${v} == B${n}::${BROKEN}${n}_${v}`);
+  const same = model.compared.map((v) => `M::${v} == B${n}::${BROKEN}${n}_${v}`);
   return {
     module: b.text.replaceAll(new RegExp(`\\b${BROKEN}(?=_|\\b)`, "g"), `${BROKEN}${n}`),
     driver: `  import ${BROKEN}${n} as B${n}

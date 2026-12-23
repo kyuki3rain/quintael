@@ -1,5 +1,7 @@
-import type { Model } from "./config.ts";
-import { expressions, type Node, type Parsed, parse, reachable } from "./quint.ts";
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { COMPARE, type Model } from "./config.ts";
+import { expressions, inTemp, type Node, type Parsed, parse, quint, reachable } from "./quint.ts";
 import type { Shown } from "./spec.ts";
 
 /** A model with its variables and what its `step` says of it, read from its syntax. */
@@ -9,10 +11,10 @@ export interface Driven extends Model {
   /** Its variables: what a test tells after each operation. */
   vars: string[];
   /**
-   * What the requirements let people know, as paths into the variables: tests are chosen to end
-   * where a difference shows there, not in something only the model knows.
+   * What tests are chosen to show a difference in, as paths into the variables: what the
+   * requirements let people know, not something only the model does.
    */
-  observed: string[];
+  compared: string[];
   /** Its `invariant` definitions, which always hold, and its `observation` ones, which come about. */
   invariants: string[];
   observations: string[];
@@ -47,23 +49,36 @@ export async function drive(model: Model, shown: Shown[] = []): Promise<Driven> 
     ...model,
     operations,
     vars,
-    observed: observedOf(defs, vars, fail),
+    compared: await comparedOf(model, vars),
     invariants: all("invariant"),
     observations: all("observation"),
   };
 }
 
-/** `_observed`: names of variables, or of parts of them. All of the variables when not told. */
-function observedOf(defs: Map<string, Node>, vars: string[], fail: Fail): string[] {
-  const list = defs.get("_observed")?.expr;
-  if (!list) return vars;
-  const paths = (list.args ?? []).map((a) => (a.kind === "str" ? String(a.value) : ""));
-  if (list.opcode !== "List" || paths.length === 0 || !paths.every((p) => /^\w+(\.\w+)*$/.test(p)))
-    fail('_observed には、変数の名前を並べてください（val _observed = ["free", "last.result"]）');
-  for (const p of paths)
-    if (!vars.includes(p.split(".")[0] ?? ""))
-      fail(`_observed の ${p} は、このモデルの変数にありません`);
-  return paths;
+/** What the tests are to compare. The names are the model's, so they are looked up there. */
+async function comparedOf(model: Model, vars: string[]): Promise<string[]> {
+  if (!model.compare) return vars;
+  const fail = (path: string) => {
+    throw new Error(
+      `${COMPARE} の ${model.name}: ${path} は、モデルの変数か、その中の項目ではありません`,
+    );
+  };
+  for (const p of model.compare) if (!vars.includes(p.split(".")[0] ?? "")) fail(p);
+  // A part of a variable is there or not by its type, which Quint knows.
+  const parts = model.compare.filter((p) => p.includes("."));
+  if (parts.length > 0)
+    await inTemp(async (dir) => {
+      const file = join(dir, "quintael-parts.qnt");
+      const vals = parts.map((p, i) => `  val p${i} = M::${p}`);
+      await writeFile(
+        file,
+        `${model.text}\nmodule quintael_parts {\n  import ${model.name} as M\n${vals.join("\n")}\n}\n`,
+      );
+      const r = await quint(["typecheck", file]);
+      if (r.code !== 0)
+        fail(/^\s*\d+:\s*val p\d+ = M::([\w.]+)/m.exec(r.out)?.[1] ?? parts.join(", "));
+    }, model.imports);
+  return model.compare;
 }
 
 type Fail = (what: string) => never;

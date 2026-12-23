@@ -37,7 +37,7 @@ description: 要件を AEL と Quint に書き、穴を探し、どの言語の�
 
 ## 見つけられない壊し方が出たら
 
-`generate` が挙げたものを見て、外から見えるはずのものなら モデルの `_observed` に足して 3 に戻る。手順が長くて届いていないなら、設定の `steps` を増やして `quintael generate --fresh` を流す。見えなくて害の無いものは、そのままでよい。
+`generate` が挙げたものを見て、使う人が知れるはずのものなら、`.quintael/generate.yml` に足して `quintael generate` を流す（pin は要らない）。手順が長くて届いていないなら、設定の `steps` を増やして `quintael generate --fresh` を流す。見えなくて害の無いものは、そのままでよい。
 
 ## 製品で流す
 

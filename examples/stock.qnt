@@ -36,8 +36,6 @@ module stock {
   }
   action step = { nondet u = USERS.oneOf() any { order(u), pay(u), cancel(u), wait } }
 
-  // 要件の上で、使う人が知れること
-  val _observed = ["free", "last.result"]
 
   def count(s: Status): int = USERS.filter(u => orders.get(u) == s).size()
   // 在庫は消えも増えもしない

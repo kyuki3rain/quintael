@@ -3,7 +3,10 @@ import { basename, dirname, join } from "node:path";
 import { parse } from "yaml";
 
 export const HOME = ".quintael";
+/** What a person sets. */
 export const CONFIG = `${HOME}/config.yml`;
+/** What whoever writes the models says of each, for `generate` alone. */
+export const COMPARE = `${HOME}/generate.yml`;
 
 export interface Config {
   root: string;
@@ -16,6 +19,8 @@ export interface Config {
   steps: number;
   samples: number;
   seed: number | "random";
+  /** By the model's name, what its tests are chosen to show a difference in. */
+  compare: Record<string, string[]>;
 }
 
 /** A model as it is written: one Quint file, and what it imports. */
@@ -27,15 +32,17 @@ export interface Model {
   /** How long one order of operations is, and how many are tried. */
   steps: number;
   samples: number;
+  /** Paths into its variables, such as `last.result`; all of the variables when not told. */
+  compare?: string[];
 }
 
 const isMap = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-async function readMap(path: string, known: string[]): Promise<Record<string, unknown>> {
+async function readMap(path: string, known?: string[]): Promise<Record<string, unknown>> {
   const y: unknown = parse(await readFile(path, "utf8")) ?? {};
   if (!isMap(y)) throw new Error(`${path}: 形が違います`);
-  const odd = Object.keys(y).filter((k) => !known.includes(k));
+  const odd = Object.keys(y).filter((k) => known && !known.includes(k));
   if (odd.length > 0) throw new Error(`${path}: 知らない項目です: ${odd.join(", ")}`);
   return y;
 }
@@ -63,6 +70,17 @@ export async function loadConfig(root: string): Promise<Config> {
   if (seed !== "random" && !(Number.isSafeInteger(seed) && Number(seed) >= 0))
     throw new Error(`${path}: seed は 0 以上の整数か random です`);
   const test = text("test", "");
+  const compare = await readMap(join(root, COMPARE)).catch((e) => {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    return {};
+  });
+  const paths = (v: unknown) =>
+    Array.isArray(v) && v.length > 0 && v.every((p) => /^\w+(\.\w+)*$/.test(String(p)));
+  const wrong = Object.entries(compare).find(([, v]) => !paths(v))?.[0];
+  if (wrong)
+    throw new Error(
+      `${COMPARE} の ${wrong} には、変数の名前を並べてください（${wrong}: [free, last.result]）`,
+    );
   return {
     root,
     models: text("models", `${HOME}/models`),
@@ -71,6 +89,7 @@ export async function loadConfig(root: string): Promise<Config> {
     steps: count("steps", 10),
     samples: count("samples", 20000),
     seed: seed as number | "random",
+    compare: compare as Record<string, string[]>,
   };
 }
 
@@ -82,17 +101,22 @@ export async function loadModels(config: Config): Promise<Model[]> {
   for (const [i, f] of files.entries()) {
     const text = texts[i] ?? "";
     if (!/^\s*action\s+step\b/m.test(text)) continue;
+    const name = f.slice(0, -".qnt".length);
+    const compare = config.compare[name];
     models.push({
-      name: f.slice(0, -".qnt".length),
+      name,
       text,
       imports: await importsOf(join(dir, f), text),
       steps: config.steps,
       samples: config.samples,
+      ...(compare ? { compare } : {}),
     });
   }
   const alone = files.find((f) => !models.some((m) => f === `${m.name}.qnt` || f in m.imports));
   if (alone)
     throw new Error(`${config.models}/${alone} に step が無く、import しているモデルもありません`);
+  const odd = Object.keys(config.compare).find((n) => !models.some((m) => m.name === n));
+  if (odd) throw new Error(`${COMPARE} の ${odd}: そのモデルがありません`);
   return models;
 }
 

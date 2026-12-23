@@ -25,7 +25,6 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
     else all { holder' = holder, result' = NotYours }
   invariant taken = result == Taken implies holder != ""
   observation someoneWaits = result == Taken
-  val _observed = ["result"]
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
@@ -76,6 +75,7 @@ async function project(model = seat(), scene?: string) {
   await mkdir(models);
   await writeFile(join(models, "seat.qnt"), model);
   await writeFile(join(root, ".quintael/config.yml"), CONFIG);
+  await writeFile(join(root, ".quintael/generate.yml"), "seat: [result]\n");
   await writeFile(join(root, ".ael/seat.k"), "one person");
   const bind = (...entries: object[]) =>
     writeFile(join(root, "bound.json"), JSON.stringify([takes(scene), ...entries]));
@@ -155,7 +155,7 @@ describe("quintael", { concurrency: 3 }, () => {
     const before = await files();
     // Now anyone may leave for the one who holds the seat.
     await writeFile(join(models, "seat.qnt"), seat('holder != ""'));
-    assert.match((await cli("check")).out, /今のモデルより古い/);
+    assert.match((await cli("check")).out, /今のモデルと設定より古い/);
     await pin();
     const made = await cli("generate");
     const [, kept, , gone] = /残した (\d+)、足した (\d+)、外した (\d+)/.exec(made.out) ?? [];
@@ -269,7 +269,7 @@ describe("quintael", { concurrency: 3 }, () => {
       seat("holder == who", "  action any1 = { nondet w = PEOPLE.oneOf() take(w) }\n", ", any1"),
     );
     assert.match((await picks.cli("check")).out, /any1 の中で値を選んでいます/);
-    // What `step` and `observed` may say is told, not guessed.
+    // What `step` may say is told, not guessed.
     const { cli, models } = picks;
     const told = async (from: string, to: string, by: RegExp) => {
       await writeFile(join(models, "seat.qnt"), seat().replace(from, to));
@@ -278,9 +278,6 @@ describe("quintael", { concurrency: 3 }, () => {
     await told("leave(who) }", 'leave("a") }', /leave に渡すものは、nondet で/);
     await told("leave(who) }", "holder' = who }", /値の選び方と操作だけを並べて/);
     await told("nondet who = PEOPLE", 'nondet who = Set("a")', /名前を付けた集合から選んで/);
-    await told('["result"]', '["reslt"]', /_observed の reslt は、このモデルの変数に/);
-    await told('["result"]', '["result.x"]', /✗ モデル seat\n/);
-    await told('["result"]', "Set(result)", /_observed には、変数の名前を並べて/);
     await told("action step", "action stop", /seat\.qnt に step が無く/);
   });
 
@@ -307,6 +304,23 @@ describe("quintael", { concurrency: 3 }, () => {
     // Nor are the tests old when only how far to search is told otherwise.
     await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 1000\n");
     assert.equal((await cli("check")).code, 0);
+    // What to compare is no part of the spec: only the tests are to be made again.
+    const compare = (what: string) => writeFile(join(root, ".quintael/generate.yml"), what);
+    await compare("seat: [result, holder]");
+    assert.match(
+      (await cli("check")).out,
+      /✓ pin\n[\s\S]*と設定より古い[\s\S]*次: quintael generate/,
+    );
+    for (const [what, by] of [
+      ["seat: [reslt]", /seat: reslt は、モデルの変数/],
+      ["seat: [result, holder.x]", /seat: holder\.x は、モデルの変数/],
+      ["sheet: [result]", /sheet: そのモデルがありません/],
+      ["seat: result", /seat には、変数の名前を/],
+    ] as const) {
+      await compare(what);
+      assert.match((await cli("check")).out, by);
+    }
+    await compare("seat: [result]");
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
     assert.equal(changed.code, 1);

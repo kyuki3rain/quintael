@@ -124,7 +124,7 @@ async function main(argv: string[]): Promise<number> {
     }
     for (const model of chosen) {
       if (!hasTests(model)) {
-        console.log(`${model.name}: observed が無いので、テスト群は作りません`);
+        console.log(`${model.name}: ほかのモデルを組み合わせたものなので、テスト群は作りません`);
         continue;
       }
       const dir = suiteDir(config, model);
