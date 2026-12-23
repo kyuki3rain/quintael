@@ -24,14 +24,13 @@ test("the package, once installed, checks and pins the example", async () => {
   await told("npm", ["install", "--no-audit", "--no-fund", "-D", `./${pack}`]);
 
   assert.match(await told("npx", ["quintael", "init"]), /導入: AEL[\s\S]*作成: \.ael\/system\.k/);
-  await mkdir(join(root, ".quintael/models"));
   const examples = join(HERE, "examples");
   await cp(join(examples, "stock.qnt"), join(root, ".quintael/models/stock.qnt"));
   await cp(join(examples, "stock.k"), join(root, ".ael/stock.k"));
 
   assert.match(
     await told("npx", ["quintael", "pin"]),
-    /✓ 要件（AEL）\n✓ 要件とモデルの対応\n[\s\S]*✓ モデル stock\n[\s\S]*wrote \.ael\/ael\.pins/,
+    /✓ 要件（AEL）\n✓ 要件とモデルの対応\n[\s\S]*✓ モデル stock\n\n記録しました:\n {4}\.ael\/stock\.k\n {4}\.quintael\/models\/stock\.qnt\n\n次: /,
   );
   const { code, out } = await run("npx", ["quintael", "check"], root);
   assert.equal(code, 1, out);
