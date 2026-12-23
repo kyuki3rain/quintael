@@ -62,6 +62,19 @@ test: npm test       # 省ける。check の最後に流す
 - 隣のファイルを Quint の `import ... from "./名前"` で読み込めます。共通の定義だけのファイルに `.yml` は要りません。
 - 二つのモデルにまたがる約束は、両方を import する小さなモデルに書きます。このモデルの `.yml` には `observe` を書きません。約束だけを確かめ、テスト群は作りません。
 
+`.yml` には、`.qnt` だけでは分からない「外から何ができて、何が見えるか」を書きます。`operations` 以外は省けます。
+
+```yaml
+# .quintael/models/stock.yml
+operations:                   # 外からできる操作。引数には、値を選ぶ集合（.qnt で定義）の名前
+  order: { u: USERS }
+  wait: {}                    # 引数なし
+observe: [last.result, free]  # 操作のあと外から見えるもの。テストで比べる
+reaches: [soldOut, tooLate]   # 探す中で一度は起きるはずの場面。起きなければエラー
+steps: 10                     # 一つの手順の長さ
+samples: 20000                # 試す手順の数
+```
+
 ### 要件とモデルの対応
 
 対応は AEL の `verified_by` に書きます。
@@ -90,5 +103,17 @@ impl.Bind(ref.invariant("never_oversold")) {
 - モデルをわざと少しずつ壊し、その違いが見える手順をテストにします。言えるのは「**用意した壊し方のうち、これだけを見つける**」ことです。見つけられない壊し方は `generate` が全部出します。
 - 穴が見つからないことは、証明ではありません。決めた回数だけ手順を試した結果です。
 - モデルに書かなかったこと（時間の長さ、速さ、見た目など）は、テスト群では守れません。
+
+## 開発
+
+```sh
+npm install
+npm run typecheck && npm run lint && npm test   # テストは 1 分ほど
+npm run build                                   # dist/ に作る
+```
+
+ほかのリポジトリで試すときは、`npm run build` のあと `node <ここの場所>/dist/cli.js init` です。
+
+ライセンスは Apache-2.0 です。
 
 対応している環境は、macOS と Linux です。ほかでは AEL を自分で入れ、環境変数 `QUINTAEL_AEL` で場所を教えてください。

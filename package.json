@@ -5,16 +5,30 @@
   "description": "Turns what you want into requirements that can be checked and tests any implementation can run",
   "license": "Apache-2.0",
   "type": "module",
-  "bin": { "quintael": "dist/cli.js" },
-  "files": ["dist", "skills"],
-  "engines": { "node": ">=22.18" },
+  "bin": {
+    "quintael": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "skills"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
   "scripts": {
     "build": "node -e \"require('fs').rmSync('dist',{recursive:true,force:true})\" && tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node --test \"test/*.test.ts\""
+    "test": "node --test \"test/*.test.ts\"",
+    "lint": "biome check .",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "@informalsystems/quint": "0.35.0",
     "yaml": "^2.9.1"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "^2.6.8",
+    "@types/node": "^24.19.2",
+    "typescript": "^7.1.2"
   }
 }
