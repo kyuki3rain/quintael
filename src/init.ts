@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ael, installAel } from "./ael.ts";
+import { ael, installAel, removeAel } from "./ael.ts";
 import { CONFIG, HOME } from "./config.ts";
 import { readyQuint } from "./quint.ts";
 
@@ -30,36 +31,63 @@ ael.Component("product") {
 impl.Bind(ref.component("product")) { owns = [impl.glob("**")] }
 `;
 
-/** Sets a repository up. What is there already is left as it is, unless a skill is to be `renew`ed. */
+/** What `init` last put in each skill: one that is still that was not touched by hand. */
+const PLACED = `${HOME}/skills.json`;
+const hash = (text: string) => createHash("sha256").update(text).digest("hex");
+
+/** Sets a repository up. What was written by hand is left as it is, unless a skill is to be `renew`ed. */
 export async function init(root: string, skills: string, renew: boolean): Promise<string[]> {
   const said: string[] = [];
-  const put = async (path: string, text: string, over = false) => {
-    const now = await readFile(join(root, path), "utf8").catch(() => undefined);
+  const read = (path: string) => readFile(join(root, path), "utf8").catch(() => undefined);
+  const put = async (path: string, text: string) => {
+    const now = await read(path);
     if (now === text) return;
-    if (now !== undefined && !over) {
-      said.push(`そのまま: ${path}（中身が違います）`);
-      return;
-    }
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
     said.push(`${now === undefined ? "作成" : "更新"}: ${path}`);
   };
-  if (!existsSync(join(root, CONFIG))) await put(CONFIG, START);
-  await put(`${HOME}/.gitignore`, "bin/\n");
-  for (const name of (await readdir(SKILLS)).sort())
-    await put(
-      join(skills, name, "SKILL.md"),
-      await readFile(join(SKILLS, name, "SKILL.md"), "utf8"),
-      renew,
-    );
-  if (await installAel(root)) said.push("導入: AEL");
-  await readyQuint();
+
+  // AEL first: where it will not be set up, nothing else is left behind either.
+  const installed = await installAel(root);
+  if (installed) said.push("導入: AEL");
   if (!existsSync(join(root, ".ael"))) {
     const r = await ael(root, ["init"]);
-    if (r.code !== 0) throw new Error(`ael init が失敗しました:\n${r.out.trim()}`);
+    if (r.code !== 0) {
+      if (installed) await removeAel(root);
+      throw new Error(`ここには導入できません。何も置いていません。AEL の答え:\n${r.out.trim()}`);
+    }
     said.push("作成: .ael/");
   }
   if (!(await readdir(join(root, ".ael"))).some((f) => f.endsWith(".k")))
     await put(".ael/system.k", WHOLE);
+  if (!existsSync(join(root, CONFIG))) await put(CONFIG, START);
+  if ((await read(`${HOME}/.gitignore`)) === undefined) await put(`${HOME}/.gitignore`, "bin/\n");
+
+  const before = placedIn(await read(PLACED));
+  const placed = { ...before };
+  for (const name of (await readdir(SKILLS)).sort()) {
+    const path = join(skills, name, "SKILL.md");
+    const text = await readFile(join(SKILLS, name, "SKILL.md"), "utf8");
+    const now = await read(path);
+    if (now !== undefined && now !== text && !renew && hash(now) !== before[path]) {
+      said.push(`そのまま: ${path}（手で直したもののようです。新しくするなら --renew-skills）`);
+      continue;
+    }
+    await put(path, text);
+    placed[path] = hash(text);
+  }
+  const text = `${JSON.stringify(placed, null, 2)}\n`;
+  if (text !== (await read(PLACED))) await writeFile(join(root, PLACED), text);
+  await readyQuint();
   return said;
+}
+
+/** One that cannot be read is as good as none: the skills are then taken for touched. */
+function placedIn(text = "{}"): Record<string, unknown> {
+  try {
+    const y: unknown = JSON.parse(text);
+    return typeof y === "object" && y !== null ? { ...y } : {};
+  } catch {
+    return {};
+  }
 }

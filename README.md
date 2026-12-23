@@ -30,6 +30,8 @@ npx quintael generate   # テスト群を作る
 
 この先の説明では、`npx` を省いて書きます。
 
+Quintael を新しくしたら、もう一度 `init` を実行してください。手で直していないスキルは新しくなり、直したものはそのまま残ります（見分けるための記録が `.quintael/skills.json` です。コミットしてください）。
+
 ## 流れ
 
 新しく作るときも、仕様を変えるときも同じです。
@@ -53,7 +55,7 @@ npx quintael generate   # テスト群を作る
 
 | コマンド | すること |
 |---|---|
-| `quintael init` | AEL（公式のものを、チェックサムを確かめて `.quintael/bin/` へ）、設定、スキルを置き、Quint が動くか確かめる。あるものは書き換えない |
+| `quintael init` | AEL（公式のものを、チェックサムを確かめて `.quintael/bin/` へ）、設定、スキルを置き、Quint が動くか確かめる。手で直したものは書き換えない |
 | `quintael check [モデル…]` | AEL、要件とモデルの対応、モデルの穴、pin、テスト群が古くないか、製品のテストを確かめる。何も書き換えない。モデルを書くと、変わっていなくてもそれだけを調べる。`--all` で全部 |
 | `quintael pin` | 要件、対応、モデルの穴を確かめ、全部通ったときだけ記録する |
 | `quintael generate [モデル…]` | Quint 標準の `quint run --mbt` でテスト群を作り、前のものと置き換える。モデルを名指ししなければ、モデルがもう無いテスト群は消す。pin がまだなら止まる |
@@ -79,6 +81,7 @@ npx quintael generate   # テスト群を作る
     restore-keys: quintael-${{ runner.os }}-${{ runner.arch }}-
 - run: npm ci
 - run: npx quintael init
+  env: { GITHUB_TOKEN: "${{ github.token }}" }   # Quint が GitHub から取るとき、回数制限で断られないように
 - run: npx quintael check --all
 ```
 
@@ -146,7 +149,7 @@ impl.Bind(ref.invariant("never_oversold")) {
 
 ## テスト群
 
-中身は、モデルが許す操作の順番を Quint がランダムに選んだものです。同じモデル、設定（`steps`、`samples`、`seed`、`traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。作り直し忘れは `check` がエラーにします。
+中身は、モデルが許す操作の順番を Quint がランダムに選んだものです。同じモデル、設定（`steps`、`samples`、`seed`、`traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。モデルや、設定の `steps`、`samples`、`traces` を変えたあとの作り直し忘れは `check` がエラーにします。
 
 テスト群には、モデルの変数が全部入ります。製品で何を比べるかは、テスト群を製品のテストに直すコード（つなぎ）が決めます。
 

@@ -13,7 +13,7 @@ import { hasTests, leftOver, removeSuite, suiteDir, writeSuite } from "./suite.t
 
 const USAGE = `quintael <command>
 
-  init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（あるものは書き換えない）
+  init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（手で直したものは書き換えない）
   check [モデル…] [--all]                   要件・モデル・テスト群・製品を確かめる（書き換えない）
   pin                                       要件・対応・モデルの穴が無ければ、今の内容で決まりと記録する（ael pin）
   generate [モデル…]                        モデルからテスト群を作る（前のものは置き換える）

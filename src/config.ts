@@ -33,6 +33,12 @@ export interface Model {
   traces: number;
 }
 
+/** Quint without its comments, so that what is only written about is not taken for code. */
+export const code = (text: string) =>
+  text.replace(/"[^"]*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (found) =>
+    found.startsWith('"') ? found : found.replace(/[^\n]/g, " "),
+  );
+
 const isMap = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -92,7 +98,7 @@ export async function loadModels(config: Config): Promise<Model[]> {
   const models: Model[] = [];
   for (const [i, f] of files.entries()) {
     const text = texts[i] ?? "";
-    if (!/^\s*action\s+step\b/m.test(text)) continue;
+    if (!/^\s*action\s+step\b/m.test(code(text))) continue;
     const name = f.slice(0, -".qnt".length);
     models.push({
       name,
@@ -113,7 +119,9 @@ export async function loadModels(config: Config): Promise<Model[]> {
 async function importsOf(path: string, text: string): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
   const visit = async (of: string) => {
-    for (const [, from = ""] of of.matchAll(/^\s*(?:import|export)\b[^"\n]*\bfrom\s*"([^"]*)"/gm)) {
+    for (const [, from = ""] of code(of).matchAll(
+      /^\s*(?:import|export)\b[^"\n]*\bfrom\s*"([^"]*)"/gm,
+    )) {
       const file = `${/^\.\/(\w+)$/.exec(from)?.[1] ?? ""}.qnt`;
       if (file === ".qnt")
         throw new Error(`${path}: import できるのは、隣のファイル（"./名前"）です: ${from}`);

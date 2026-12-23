@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -329,8 +330,13 @@ describe("quintael", { concurrency: 3 }, () => {
       /^seed: \d+\n[\s\S]*✓ モデル seat\n/,
     );
     assert.match((await cli("check", "--samples", "0")).out, /--samples は 1 以上/);
-    // Nor are the tests old when only how far to search is told otherwise.
-    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 1000\ntraces: 20\n");
+    // Settings that would give other tests make those there old.
+    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 2000\ntraces: 20\n");
+    assert.match(
+      (await cli("check")).out,
+      /✗ テスト群 seat\n.*steps 5 → 4、traces 30 → 20（quintael generate）/,
+    );
+    assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
@@ -377,5 +383,57 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal(await readFile(skill, "utf8"), "mine\n");
     assert.equal((await cli("init", "--renew-skills")).code, 0);
     assert.notEqual(await readFile(skill, "utf8"), "mine\n");
+
+    // One that is as an earlier version put it is made new.
+    const placed = join(root, ".quintael/skills.json");
+    const sum = createHash("sha256").update("earlier\n").digest("hex");
+    await writeFile(skill, "earlier\n");
+    await writeFile(
+      placed,
+      JSON.stringify({
+        ...JSON.parse(await readFile(placed, "utf8")),
+        ".claude/skills/quintael-ael/SKILL.md": sum,
+      }),
+    );
+    assert.match((await cli("init")).out, /^更新: .*quintael-ael\/SKILL\.md$/m);
+    assert.notEqual(await readFile(skill, "utf8"), "earlier\n");
+    assert.equal((await cli("init")).out.trim(), "もう揃っています");
+  });
+
+  test("what is only in a comment is not taken for code", async () => {
+    const { cli } = await project(
+      `/* before:\n  import x from "./nowhere"\n  module old {\n*/\n${seat()}`,
+    );
+    assert.match((await cli("check")).out, /✓ モデル seat\n/);
+  });
+
+  test("what Quint asks GitHub carries the token, to GitHub alone, and goes without if refused", async () => {
+    const asks = `
+      globalThis.fetch = async (url, init) => {
+        const auth = new Headers(init?.headers).get("authorization");
+        console.log(String(url), auth, new Headers(init?.headers).get("accept"));
+        return new Response("", { status: auth === "Bearer bad" ? 401 : 200 });
+      };
+      await import(${JSON.stringify(new URL("../src/github.ts", import.meta.url).href)});
+      for (const url of ["https://api.github.com/a", "https://example.com/b"])
+        console.log((await fetch(url, { headers: { Accept: "x" } })).status);`;
+    const told = async (token: string) => {
+      process.env.GITHUB_TOKEN = token;
+      const r = await run(process.execPath, ["--input-type=module", "-e", asks], tmpdir());
+      delete process.env.GITHUB_TOKEN;
+      return r.out.trim().split("\n");
+    };
+    const other = ["https://example.com/b null x", "200"];
+    assert.deepEqual(await told("good"), [
+      "https://api.github.com/a Bearer good x",
+      "200",
+      ...other,
+    ]);
+    assert.deepEqual(await told("bad"), [
+      "https://api.github.com/a Bearer bad x",
+      "https://api.github.com/a null x",
+      "200",
+      ...other,
+    ]);
   });
 });
