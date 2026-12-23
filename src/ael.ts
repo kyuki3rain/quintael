@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readFile, rename, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HOME } from "./config.ts";
 import { inTemp } from "./quint.ts";
@@ -81,5 +81,9 @@ export async function installAel(root: string): Promise<boolean> {
   });
   await chmod(`${path}.new`, 0o755);
   await rename(`${path}.new`, path);
+  // Only one: the skills call it as `ael-*`.
+  const bin = join(root, HOME, "bin");
+  for (const f of await readdir(bin))
+    if (/^ael-[\d.]+$/.test(f) && f !== `ael-${VERSION}`) await rm(join(bin, f));
   return true;
 }

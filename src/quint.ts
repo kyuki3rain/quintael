@@ -58,6 +58,22 @@ export async function inTemp<T>(
   }
 }
 
+/**
+ * Runs Quint once, which has it get what it runs models with. Left to the first real use, runs side
+ * by side would each get it, and break it for each other.
+ */
+export const readyQuint = () =>
+  inTemp(
+    async (dir) => {
+      const r = await quint(["run", join(dir, "ready.qnt"), "--max-samples", "1"]);
+      if (r.code !== 0)
+        throw new Error(
+          `Quint を動かせません。取りかけのものが残っているなら、~/.quint の rust-evaluator-* を消して、もう一度 init してください:\n${r.out.trim()}`,
+        );
+    },
+    { "ready.qnt": "module ready { var x: int action init = x' = 0 action step = x' = x }\n" },
+  );
+
 /** The parts of Quint's syntax tree that are used here. */
 export interface Node {
   id: number;
@@ -78,6 +94,8 @@ interface Unit {
 }
 export interface Parsed {
   text: string;
+  /** Where the module starts, after any comments. */
+  start: number;
   declarations: Node[];
   /** The text of a node: from, and up to but not including. */
   range(node: Node): [number, number];
@@ -95,7 +113,7 @@ export const parse = (
     const r = await quint(["parse", file, "--out", ir, "--source-map", map]);
     if (r.code !== 0) throw new Error(`${module}.qnt を読めません:\n${r.out.trim()}`);
     const tree = JSON.parse(await readFile(ir, "utf8")) as {
-      modules: { name: string; declarations: Node[] }[];
+      modules: { id: number; name: string; declarations: Node[] }[];
     };
     const places = JSON.parse(await readFile(map, "utf8")) as {
       map: Record<string, [number, { index: number }, { index: number } | undefined]>;
@@ -103,14 +121,19 @@ export const parse = (
     const found = tree.modules.find((m) => m.name === module);
     if (!found || (text.match(/^\s*module\s+\w+/gm) ?? []).length > 1)
       throw new Error(`${module}.qnt にはモジュール ${module} を一つだけ書きます`);
+    // Quint counts characters; a string here counts some of them, such as emoji, as two.
+    const at = [0];
+    for (const c of text) at.push((at.at(-1) ?? 0) + c.length);
+    const range = ({ id, kind }: { id: number; kind: string }): [number, number] => {
+      const p = places.map[id];
+      if (!p) throw new Error(`Quint が ${kind} の場所を教えません`);
+      return [at[p[1].index] ?? text.length, at[(p[2] ?? p[1]).index + 1] ?? text.length];
+    };
     return {
       text,
+      start: range({ id: found.id, kind: "module" })[0],
       declarations: found.declarations,
-      range: (node) => {
-        const p = places.map[node.id];
-        if (!p) throw new Error(`Quint が ${node.kind} の場所を教えません`);
-        return [p[1].index, (p[2] ?? p[1]).index + 1];
-      },
+      range,
     };
   }, imports);
 

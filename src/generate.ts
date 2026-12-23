@@ -27,20 +27,29 @@ export interface Suite {
 
 // Fixed numbers: the result does not hang on the machine. How many are searched for before what was
 // found is tried on the rest; how many tests are tried at once on those still not told apart; and
-// how many tries share one run of Quint, which gets slow out of proportion with more.
+// how many tries, and of how many models, share one run of Quint, which gets slow out of proportion
+// with more.
 const SEARCHES = 8;
 const TESTS = 4;
 const TRIES = 40;
+const MODELS = 8;
 
 /**
  * Tests that tell the model from every broken one that can be told apart: Quint runs the two side
  * by side and gives an order of operations after which something else is seen. Tests there were
  * before stay when they still hold, and only what they do not tell apart gets new ones.
  */
-export const generate = (model: Driven, seed: number, before: Trace[] = []): Promise<Suite> =>
+export const generate = (
+  model: Driven,
+  seed: number,
+  before: Trace[] = [],
+  /** Told how far it is: it takes minutes. */
+  tell: (at: string) => void = () => {},
+): Promise<Suite> =>
   inTemp(async (dir) => {
     const kept = await holding(model, before, join(dir, "quintael-kept"));
     const all = await breakings(model);
+    tell(`壊し方 ${all.length} を用意しました`);
     const starts = await telling(model, all, [], dir);
     const real = all.filter((_, i) => starts[i] !== undefined);
     if (real.length === 0) throw new Error(`${model.name}: 動く壊し方を一つも作れませんでした`);
@@ -50,6 +59,7 @@ export const generate = (model: Driven, seed: number, before: Trace[] = []): Pro
     const missed = new Set<Broken>();
     let left = open;
     while (left.length > 0) {
+      tell(`見分ける手順を探しています（残り ${left.length}）`);
       const now = left.slice(0, SEARCHES);
       const ways = await each(now, (b, i) => search(model, b, seed, join(dir, `quintael-s${i}`)));
       const known = new Set([...kept, ...found].map((t) => calls(model, t, "M").join()));
@@ -68,6 +78,7 @@ export const generate = (model: Driven, seed: number, before: Trace[] = []): Pro
     }
     // Long ones first, as they tell more apart; then once more backwards, to drop what later ones
     // made needless.
+    tell(`見つけた ${found.length} 本から、要るものを選んでいます`);
     const rest = open.filter((b) => !missed.has(b));
     const long = [...found].sort((a, b) => b.states.length - a.states.length);
     const some = (await sift(model, rest, long, dir)).chosen;
@@ -97,7 +108,8 @@ async function sift(model: Driven, all: Broken[], tests: Trace[], dir: string) {
       chosen.push(now[best] as Trace);
       by = by.filter((s) => !s.has(best));
     }
-    left = left.filter((_, k) => told[k]?.length === 0);
+    // One Quint cannot read with these tests is not told apart by them.
+    left = left.filter((_, k) => !told[k]?.length);
   }
   return { chosen, left };
 }
@@ -115,26 +127,32 @@ async function holding(model: Driven, before: Trace[], file: string): Promise<Tr
     const one = `${file}.${i}.qnt`;
     await writeFile(
       one,
-      `${model.text}\nmodule again {\n  import ${model.name} as M\n${ops.join("\n")}\n  action init = M::init\n  run keptTest = ${replay(model, t, "M")}\n}\n`,
+      `${model.text}\nmodule quintael_again {\n  import ${model.name} as M\n${ops.join("\n")}\n  action init = M::init\n  run keptTest = ${replay(model, t, "M")}\n}\n`,
     );
-    return (await quint(["test", one, "--main", "again", "--max-samples", "1"])).code === 0;
+    return (
+      (await quint(["test", one, "--main", "quintael_again", "--max-samples", "1"])).code === 0
+    );
   });
   return known.filter((_, i) => holds[i]);
 }
 
+/** Set off from the name, as `take1` of the third is not `take` of the thirteenth. */
+const markOf = (n: string) => (n === "" ? "" : `_${n}`);
+
 /** What drives the model and a broken one side by side, under names of their own. */
 function pair(model: Driven, b: Broken, n: string): { module: string; driver: string } {
+  const mark = markOf(n);
   const ops = Object.entries(model.operations).map(([op, args]) => {
     const p = params(Object.keys(args));
-    return `  action ${op}${n}${p} = all { M::${op}${p}, B${n}::${op}${p} }`;
+    return `  action ${op}${mark}${p} = all { M::${op}${p}, B${n}::${op}${p} }`;
   });
   const same = model.compared.map((v) => `M::${v} == B${n}::${BROKEN}${n}_${v}`);
   return {
     module: b.text.replaceAll(new RegExp(`\\b${BROKEN}(?=_|\\b)`, "g"), `${BROKEN}${n}`),
     driver: `  import ${BROKEN}${n} as B${n}
 ${ops.join("\n")}
-  action init${n} = all { M::init, B${n}::init }
-  val same${n} = ${same.join(" and ")}`,
+  action init${mark} = all { M::init, B${n}::init }
+  val same${mark} = ${same.join(" and ")}`,
   };
 }
 
@@ -143,13 +161,13 @@ async function search(model: Driven, b: Broken, seed: number, file: string) {
   const { module, driver } = pair(model, b, "");
   await writeFile(
     `${file}.qnt`,
-    `${model.text}\n${module}\nmodule both {\n  import ${model.name} as M\n${driver}\n${anyOperation(model, "M")}\n}\n`,
+    `${model.text}\n${module}\nmodule quintael_both {\n  import ${model.name} as M\n${driver}\n${anyOperation(model, "M")}\n}\n`,
   );
   const differs = async (depth: number, samples: number) => {
     const out = `${file}-${depth}-${samples}.itf.json`;
     await rm(out, { force: true });
     const r = await quint([
-      ...["run", `${file}.qnt`, "--main", "both", "--mbt", "--invariants", "same"],
+      ...["run", `${file}.qnt`, "--main", "quintael_both", "--mbt", "--invariants", "same"],
       ...["--max-steps", `${depth}`, "--max-samples", `${samples}`, "--seed", `${seed}`],
       ...["--n-threads", "1", "--verbosity", "0", "--out-itf", out],
     ]);
@@ -171,24 +189,25 @@ async function search(model: Driven, b: Broken, seed: number, file: string) {
  */
 async function telling(model: Driven, all: Broken[], traces: Trace[], dir: string) {
   const batches: Broken[][] = [];
-  const size = Math.floor(TRIES / Math.max(1, traces.length));
+  const size = Math.min(MODELS, Math.floor(TRIES / Math.max(1, traces.length)));
   for (let i = 0; i < all.length; i += size) batches.push(all.slice(i, i + size));
   const ask = async (batch: Broken[], name: string): Promise<(number[] | undefined)[]> => {
     const pairs = batch.map((b, k) => ({ k, ...pair(model, b, `${k}`) }));
     const runs = pairs.flatMap(({ k }) => [
-      ...(traces.length === 0 ? [`  run k${k}_startTest = init${k}`] : []),
+      ...(traces.length === 0 ? [`  run k${k}_startTest = init_${k}`] : []),
       ...traces.map((t, i) => {
-        const steps = calls(model, t, "M", `${k}`).map((c) => `.then(${c}).expect(same${k})`);
-        return `  run k${k}_t${i}Test = init${k}.expect(same${k})${steps.join("")}`;
+        const steps = calls(model, t, "M", `_${k}`).map((c) => `.then(${c}).expect(same_${k})`);
+        return `  run k${k}_t${i}Test = init_${k}.expect(same_${k})${steps.join("")}`;
       }),
     ]);
     const file = join(dir, `${name}.qnt`);
     await writeFile(
       file,
-      `${[model.text, ...pairs.map((p) => p.module)].join("\n")}\nmodule pairs {\n  import ${model.name} as M\n${[...pairs.map((p) => p.driver), ...runs].join("\n")}\n}\n`,
+      `${[model.text, ...pairs.map((p) => p.module)].join("\n")}\nmodule quintael_pairs {\n  import ${model.name} as M\n${[...pairs.map((p) => p.driver), ...runs].join("\n")}\n}\n`,
     );
     const r = await quint([
-      ...["test", file, "--main", "pairs", "--max-samples", "1", "--seed", "1", "--verbosity", "2"],
+      ...["test", file, "--main", "quintael_pairs", "--max-samples", "1"],
+      ...["--seed", "1", "--verbosity", "2"],
     ]);
     if (/(parsing|typechecking) failed/.test(r.out)) {
       // One that is no model at all takes the others with it, until it is alone.

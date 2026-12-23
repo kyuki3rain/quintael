@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkModel, checkProduct, nextStep, type Outcome } from "./check.ts";
 import { CONFIG, loadConfig, loadModels } from "./config.ts";
@@ -9,7 +9,15 @@ import { drive } from "./drive.ts";
 import { generate } from "./generate.ts";
 import { init } from "./init.ts";
 import { checkSpec, pin } from "./spec.ts";
-import { hasTests, readTraces, staleness, suiteDir, writeSuite } from "./suite.ts";
+import {
+  hasTests,
+  leftOver,
+  readTraces,
+  removeSuite,
+  staleness,
+  suiteDir,
+  writeSuite,
+} from "./suite.ts";
 
 const USAGE = `quintael <command>
 
@@ -134,7 +142,7 @@ async function main(argv: string[]): Promise<number> {
       }
       const before = values.fresh ? [] : await readTraces(dir);
       const driven = await drive(model);
-      const s = await generate(driven, seed, before);
+      const s = await generate(driven, seed, before, (at) => console.error(`${model.name}: ${at}`));
       await writeSuite(dir, model, seed, s);
       const gone = before.length - s.kept.length;
       console.log(
@@ -148,6 +156,10 @@ async function main(argv: string[]): Promise<number> {
             ...s.missed.map((m) => `    ${m}`),
           ].join("\n"),
         );
+    }
+    for (const dir of positionals.length > 0 ? [] : await leftOver(config, models)) {
+      await removeSuite(dir);
+      console.log(`${relative(config.root, dir)}: モデルがもう無いので、テスト群を消しました`);
     }
     if (chosen.length > 0)
       console.log("\n次: テスト群を製品で流すつなぎを用意し、quintael check を実行してください");
@@ -180,10 +192,20 @@ async function main(argv: string[]): Promise<number> {
     console.log(`\n${await pin(config.root)}\n\n次: quintael generate を実行してください`);
     return 0;
   }
-  if (config.test) {
-    add(await checkProduct(config.root, config.test));
-  }
-  const next = nextStep(outcomes, models.length > 0);
+  const old = positionals.length > 0 ? [] : await leftOver(config, models);
+  if (old.length > 0)
+    add({
+      step: "tests",
+      what: "モデルがもう無いテスト群",
+      ok: false,
+      detail: old.map((dir) => `${relative(config.root, dir)}（quintael generate で消えます）`),
+    });
+  if (config.test) add(await checkProduct(config.root, config.test));
+  const next =
+    nextStep(outcomes, models.length > 0) ??
+    (!config.test && chosen.some(hasTests)
+      ? `テスト群はまだ製品で流れていません。流すコマンドを ${CONFIG} の test に書いてください`
+      : undefined);
   if (next) console.log(`\n次: ${next}`);
   return outcomes.every((o) => o.ok) ? 0 : 1;
 }

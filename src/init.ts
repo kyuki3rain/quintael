@@ -4,6 +4,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ael, installAel } from "./ael.ts";
 import { CONFIG, HOME } from "./config.ts";
+import { readyQuint } from "./quint.ts";
 
 const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
@@ -53,6 +54,7 @@ export async function init(root: string, skills: string, renew: boolean): Promis
       renew,
     );
   if (await installAel(root)) said.push("導入: AEL");
+  await readyQuint();
   if (!existsSync(join(root, ".ael"))) {
     const r = await ael(root, ["init"]);
     if (r.code !== 0) throw new Error(`ael init が失敗しました:\n${r.out.trim()}`);

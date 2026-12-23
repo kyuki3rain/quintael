@@ -341,6 +341,52 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("check")).out, /書き換えられています[\s\S]*次: quintael generate/);
   });
 
+  test("no word of a model's own is taken for one of Quintael's", async () => {
+    // Every difference found has to be one a person could see: none is there for the name alone.
+    const told = async (...words: [string, string][]) => {
+      const text = words.reduce((t, [from, to]) => t.replaceAll(from, to), seat());
+      const { cli, pin } = await project(text);
+      await pin();
+      const made = await cli("generate");
+      assert.equal(made.code, 0, made.out);
+      return /壊し方 \d+ のうち \d+ を見つけます/.exec(made.out)?.[0];
+    };
+    const plain = await told();
+    assert.ok(plain);
+    // In turn: each keeps all the processors busy.
+    assert.equal(await told(['"a"', '"broken"'], ["module seat {", "module seat { // 🎉"]), plain);
+    assert.equal(
+      await told(["module seat {", "// module seat 🎉\nmodule seat {"], ["leave", "take1"]),
+      plain,
+    );
+  });
+
+  test("tests of a model that is gone are told and taken away; a record cut short is made again", async () => {
+    const { root, cli, tests, pin, models, bind } = await project();
+    await pin();
+    assert.equal((await cli("generate")).code, 0);
+    assert.match((await cli("check")).out, /次: .*製品で流れていません/);
+    await writeFile(join(tests, "suite.json"), "<<<<<<< HEAD\n");
+    assert.match((await cli("check")).out, /✗ テスト群 seat\n.*読めません[\s\S]*quintael generate/);
+    assert.equal((await cli("generate")).code, 0);
+
+    // Nor is what only looks like ours touched.
+    const other = join(root, ".quintael/testcases/other");
+    await mkdir(other);
+    await writeFile(join(other, "suite.json"), "{}");
+    await rm(join(models, "seat.qnt"));
+    await writeFile(join(root, ".quintael/config.yml"), "");
+    await bind();
+    await writeFile(join(root, "bound.json"), "[]");
+    const left = await cli("check");
+    assert.equal(left.code, 1);
+    assert.match(left.out, /✗ モデルがもう無いテスト群\n\s+\.quintael\/testcases\/seat（/);
+    assert.match((await cli("generate")).out, /testcases\/seat: .*消しました/);
+    assert.equal(existsSync(tests), false);
+    assert.equal(existsSync(join(other, "suite.json")), true);
+    assert.equal((await cli("check")).code, 0);
+  });
+
   test("init leaves what is there as it is", async () => {
     const { root, cli } = await project();
     const skill = join(root, ".claude/skills/quintael-ael/SKILL.md");

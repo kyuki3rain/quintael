@@ -89,6 +89,7 @@ export function replay(model: Driven, t: Trace, module: string): string {
 export const fits = (model: Driven, t: Trace): boolean =>
   JSON.stringify(t.vars) === JSON.stringify([TAKEN, PICKS, ...model.vars]) &&
   t.states.slice(1).every((s) => {
+    if (typeof s?.[PICKS] !== "object") return false;
     const args = model.operations[String(s[TAKEN])];
     const picks = s[PICKS] as Record<string, { tag: string }>;
     const given = Object.keys(picks).filter((a) => picks[a]?.tag === "Some");

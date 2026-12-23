@@ -8,7 +8,8 @@ export interface Broken {
   where: string;
 }
 
-export const BROKEN = "broken";
+// No word of a model's own: wherever it stands, it is numbered to tell the broken ones apart.
+export const BROKEN = "quintael_broken";
 const own = (name: string) => `${BROKEN}_${name}`;
 
 /**
@@ -26,9 +27,10 @@ async function twin(model: Driven): Promise<Parsed> {
       if (e.kind === "name" && vars.has(e.name)) at.add(parsed.range(e)[0]);
   }
   let text = parsed.text;
+  const head = (s: string) => s.replace(/^module\s+\w+/, `module ${BROKEN}`);
   for (const i of [...at].sort((a, b) => b - a))
     text = `${text.slice(0, i)}${BROKEN}_${text.slice(i)}`;
-  text = text.replace(new RegExp(`\\bmodule\\s+${model.name}\\b`), `module ${BROKEN}`);
+  text = text.slice(0, parsed.start) + head(text.slice(parsed.start));
   return parse(text, BROKEN, model.imports);
 }
 
