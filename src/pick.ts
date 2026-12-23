@@ -16,45 +16,72 @@ function shape(v: unknown): string {
   return `(${Object.entries(of).map(([k, x]) => k + shape(x))})`;
 }
 
-/** What comes about in a trace: each operation, by what it was like before and after it. */
-function scenes(trace: Trace): string[] {
+const common = (a: Set<string>, b: Set<string>) => [...a].filter((x) => b.has(x)).length;
+
+/** A trace, and for each of its states the scenes the model names that it is. */
+export interface Told {
+  trace: Trace;
+  scenes: string[][];
+}
+
+/** What is done in a trace: each operation, by what it was like before and after it. */
+function moves({ trace, scenes }: Told): string[] {
   const vars = trace.vars.filter((name) => !name.startsWith("mbt::"));
-  const like = trace.states.map((s) => vars.map((name) => shape(s[name])).join(";"));
+  const like = trace.states.map((s, i) =>
+    [...vars.map((name) => shape(s[name])), ...(scenes[i] ?? [])].join(";"),
+  );
   return trace.states.slice(1).map((s, i) => `${s[TAKEN]} ${like[i]} ${like[i + 1]}`);
 }
 
 export interface Picked {
   traces: Trace[];
-  /** How many scenes there were in all that was tried, and how many are in what was picked. */
+  /** How many moves there were in all that was tried, and how many are in what was picked. */
   seen: number;
   kept: number;
+  /** For each scene the model names, how many traces it comes about in: tried, and picked. */
+  scenes: { name: string; seen: number; kept: number }[];
 }
 
 /**
- * The few that show the most: each time the one with the most scenes no picked one has. Once there
- * are none left, it starts over with the rest, since the particulars may matter after all.
+ * The few that show the most: each time the one with the most named scenes no picked one has, then
+ * with the most moves. Once there are none left, it starts over with the rest, since the
+ * particulars may matter after all.
  */
-export function pick(traces: Trace[], count: number): Picked {
-  const once = new Map(traces.map((t) => [JSON.stringify(t.states), t]));
-  let rest = [...once.values()].map((trace) => ({ trace, scenes: new Set(scenes(trace)) }));
-  const all = new Set(rest.flatMap((r) => [...r.scenes]));
-  const picked: typeof rest = [];
-  let left = new Set(all);
+export function pick(told: Told[], count: number, names: string[]): Picked {
+  const once = new Map(told.map((t) => [JSON.stringify(t.trace.states), t]));
+  const tried = [...once.values()].map((t) => ({
+    trace: t.trace,
+    scenes: new Set(t.scenes.flat()),
+    moves: new Set(moves(t)),
+  }));
+  type One = (typeof tried)[number];
+  const every = (of: One[], what: "scenes" | "moves") => new Set(of.flatMap((r) => [...r[what]]));
+  const all = { scenes: every(tried, "scenes"), moves: every(tried, "moves") };
+  let left = { scenes: new Set(all.scenes), moves: new Set(all.moves) };
+  let rest = tried;
+  const picked: One[] = [];
   while (picked.length < count && rest.length > 0) {
-    let best = rest[0] as (typeof rest)[number];
-    let most = 0;
+    let best = rest[0] as One;
+    let most: readonly [number, number] = [0, 0];
     for (const r of rest) {
-      const fresh = [...r.scenes].filter((s) => left.has(s)).length;
-      if (fresh > most) [best, most] = [r, fresh];
+      const fresh = [common(r.scenes, left.scenes), common(r.moves, left.moves)] as const;
+      if (fresh[0] > most[0] || (fresh[0] === most[0] && fresh[1] > most[1]))
+        [best, most] = [r, fresh];
     }
-    if (most === 0 && left.size < all.size) {
-      left = new Set(all);
+    if (most[0] + most[1] === 0 && left.moves.size < all.moves.size) {
+      left = { scenes: new Set(all.scenes), moves: new Set(all.moves) };
       continue;
     }
     picked.push(best);
     rest = rest.filter((r) => r !== best);
-    for (const s of best.scenes) left.delete(s);
+    for (const s of best.scenes) left.scenes.delete(s);
+    for (const m of best.moves) left.moves.delete(m);
   }
-  const kept = new Set(picked.flatMap((p) => [...p.scenes])).size;
-  return { traces: picked.map((p) => p.trace), seen: all.size, kept };
+  const having = (of: One[], name: string) => of.filter((r) => r.scenes.has(name)).length;
+  return {
+    traces: picked.map((p) => p.trace),
+    seen: all.moves.size,
+    kept: every(picked, "moves").size,
+    scenes: names.map((name) => ({ name, seen: having(tried, name), kept: having(picked, name) })),
+  };
 }

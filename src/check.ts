@@ -3,7 +3,7 @@ import type { Config, Model } from "./config.ts";
 import { drive } from "./drive.ts";
 import { findHoles } from "./holes.ts";
 import type { Shown } from "./spec.ts";
-import { hasTests, staleness, suiteDir } from "./suite.ts";
+import { hasTests, missing, staleness, suiteDir } from "./suite.ts";
 import { describe } from "./trace.ts";
 
 /** One thing `check` looked at. */
@@ -13,6 +13,12 @@ export interface Outcome {
   what: string;
   ok: boolean;
   detail: string[];
+}
+
+/** A definition in a model, by what it stands for in AEL if anything. */
+export function labelOf(shown: Shown[], def: string): string {
+  const ids = shown.filter((s) => s.def === def).map((s) => s.id);
+  return ids.length > 0 ? `${ids.join(", ")}（${def}）` : `${def} `;
 }
 
 export async function checkModel(
@@ -34,13 +40,10 @@ export async function checkModel(
         ok: true,
         detail: [],
       };
-      return [looked, ...(await checkTests(config, model))];
+      return [looked, ...(await checkTests(config, model, shown))];
     }
     const driven = await drive({ ...model, ...effort }, shown);
-    const label = (def: string) => {
-      const ids = shown.filter((s) => s.def === def).map((s) => s.id);
-      return ids.length > 0 ? `${ids.join(", ")}（${def}）` : `${def} `;
-    };
+    const label = (def: string) => labelOf(shown, def);
     const { holes, never } = await findHoles(driven, seed);
     const detail = [
       ...holes.flatMap((h) => [
@@ -52,7 +55,7 @@ export async function checkModel(
       ),
     ];
     const looked: Outcome = { step: "model", what, ok: detail.length === 0, detail };
-    return [looked, ...(await checkTests(config, model))];
+    return [looked, ...(await checkTests(config, model, shown))];
   } catch (e) {
     return [
       {
@@ -65,15 +68,18 @@ export async function checkModel(
   }
 }
 
-async function checkTests(config: Config, model: Model): Promise<Outcome[]> {
+async function checkTests(config: Config, model: Model, shown: Shown[]): Promise<Outcome[]> {
   if (!hasTests(model)) return [];
   const old = await staleness(suiteDir(config, model), model);
+  const none = old ? [] : await missing(suiteDir(config, model));
   return [
     {
       step: "tests",
       what: `テスト群 ${model.name}`,
       ok: old === undefined,
-      detail: old ? [`${old}（quintael generate）`] : [],
+      detail: old
+        ? [`${old}（quintael generate）`]
+        : none.map((s) => `${labelOf(shown, s)}の場面を通るテストがありません`),
     },
   ];
 }

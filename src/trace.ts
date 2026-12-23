@@ -14,32 +14,59 @@ export interface Trace {
 }
 
 export const DRIVER = "quintael_drive";
+/** Which scenes the state before was, told in the state after it. */
+const SCENES = "quintael_scenes";
 
 /**
  * The model and what runs it: its operations by their own names, with values picked under the names
  * of their arguments, since those are what Quint writes in a trace. `step` may call them otherwise.
+ * With `tell`, it also writes which scenes come about. Quint cannot ask that of the state it is
+ * making, only of the one it is in: each is told a step late, so a trace is made one step longer.
  */
-export function driver(model: Driven): string {
+export function driver(model: Driven, tell = false): string {
   const ops = Object.entries(model.operations).map(([op, args]) => {
     const p = params(Object.keys(args));
-    return `  action ${op}${p} = M::${op}${p}`;
+    return `action ${op}${p} = M::${op}${p}`;
   });
   const watched = [
-    ...model.invariants.map((p) => `  invariant ${p} = M::${p}`),
-    ...model.observations.map((o) => `  observation ${o} = M::${o}`),
+    ...model.invariants.map((p) => `invariant ${p} = M::${p}`),
+    ...model.observations.map((o) => `observation ${o} = M::${o}`),
   ];
-  return `${model.text}\nmodule ${DRIVER} {\n  import ${model.name} as M\n${[...ops, ...watched].join("\n")}\n  action init = M::init\n${anyOperation(model, "M")}\n}\n`;
+  const scenes = tell ? model.observations : [];
+  const told = (value: (scene: string) => string) =>
+    scenes.length > 0
+      ? `${SCENES}' = { ${scenes.map((o) => `${o}: ${value(o)}`).join(", ")} }`
+      : undefined;
+  const parts = [
+    `import ${model.name} as M`,
+    ...(scenes.length > 0
+      ? [`var ${SCENES}: { ${scenes.map((o) => `${o}: bool`).join(", ")} }`]
+      : []),
+    ...ops,
+    ...watched,
+    `action init = ${all(
+      "M::init",
+      told(() => "false"),
+    )}`,
+    `action step = ${all(
+      anyOperation(model, "M"),
+      told((o) => `M::${o}`),
+    )}`,
+  ];
+  return `${model.text}\nmodule ${DRIVER} {\n  ${parts.join("\n  ")}\n}\n`;
 }
+
+const all = (action: string, more?: string) => (more ? `all { ${action}, ${more} }` : action);
 
 /** A step of any operation, each with a value picked for every argument. */
 function anyOperation(model: Driven, module: string): string {
-  const all = Object.entries(model.operations).map(([op, args]) => {
+  const each = Object.entries(model.operations).map(([op, args]) => {
     const picks = Object.entries(args).map(
       ([a, from]) => `nondet ${a} = ${module}::${from}.oneOf()\n`,
     );
     return `    { ${picks.join("      ")}      ${op}${params(Object.keys(args))} }`;
   });
-  return `  action step = any {\n${all.join(",\n")}\n  }`;
+  return `any {\n${each.join(",\n")}\n  }`;
 }
 const params = (args: string[]) => (args.length ? `(${args.join(", ")})` : "");
 
@@ -71,6 +98,22 @@ export async function readTrace(model: Driven, file: string): Promise<Trace> {
       };
     }),
   };
+}
+/** Traces of a driver that tells the scenes, without what was only made to tell them. */
+export async function readScenes(
+  model: Driven,
+  file: string,
+  steps: number,
+): Promise<{ trace: Trace; scenes: string[][] }> {
+  const { states } = JSON.parse(await readFile(file, "utf8")) as { states: State[] };
+  const trace = await readTrace(model, file);
+  trace.states = trace.states.slice(0, steps + 1);
+  // One that got stuck before its end has no state after the last to tell what that was.
+  const scenes = trace.states.map((_, i) => {
+    const told = states[i + 1]?.[SCENES] as Record<string, boolean> | undefined;
+    return model.observations.filter((o) => told?.[o]);
+  });
+  return { trace, scenes };
 }
 const UNIT = { "#tup": [] };
 

@@ -15,6 +15,8 @@ export interface Config {
   test?: string;
   steps: number;
   samples: number;
+  /** How long one test is. */
+  testSteps: number;
   seed: number | "random";
   /** How many orders of operations `generate` tries of each model, and how many it keeps as tests. */
   traces: number;
@@ -30,7 +32,8 @@ export interface Model {
   /** How long one order of operations is, and how many are tried. */
   steps: number;
   samples: number;
-  /** How many are made for its tests, and how many of those are kept. */
+  /** How long one of its tests is, how many are made, and how many of those are kept. */
+  testSteps: number;
   traces: number;
   keep: number;
 }
@@ -43,6 +46,8 @@ export const code = (text: string) =>
 
 /** The settings that are handed to Quint go by the names of its own options. */
 export const QUINT = { steps: "max-steps", samples: "max-samples", traces: "n-traces" } as const;
+
+export const TEST_STEPS = "test-steps";
 
 const isMap = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
@@ -62,6 +67,7 @@ export async function loadConfig(root: string): Promise<Config> {
     "testcases",
     "test",
     ...Object.values(QUINT),
+    TEST_STEPS,
     "keep",
     "seed",
   ]).catch((e) => {
@@ -83,12 +89,14 @@ export async function loadConfig(root: string): Promise<Config> {
   if (seed !== "random" && !(Number.isSafeInteger(seed) && Number(seed) >= 0))
     throw new Error(`${path}: seed は 0 以上の整数か random です`);
   const test = text("test", "");
+  const steps = count(QUINT.steps, 20);
   return {
     root,
     models: text("models", `${HOME}/models`),
     testcases: text("testcases", `${HOME}/testcases`),
     ...(test === "" ? {} : { test }),
-    steps: count(QUINT.steps, 20),
+    steps,
+    testSteps: count(TEST_STEPS, steps),
     samples: count(QUINT.samples, 20000),
     seed: seed as number | "random",
     traces: count(QUINT.traces, 1000),
@@ -111,6 +119,7 @@ export async function loadModels(config: Config): Promise<Model[]> {
       imports: await importsOf(join(dir, f), text),
       steps: config.steps,
       samples: config.samples,
+      testSteps: config.testSteps,
       traces: config.traces,
       keep: config.keep,
     });

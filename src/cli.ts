@@ -3,8 +3,8 @@ import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { checkModel, checkProduct, nextStep, type Outcome } from "./check.ts";
-import { CONFIG, loadConfig, loadModels, QUINT } from "./config.ts";
+import { checkModel, checkProduct, labelOf, nextStep, type Outcome } from "./check.ts";
+import { CONFIG, loadConfig, loadModels, QUINT, TEST_STEPS } from "./config.ts";
 import { drive } from "./drive.ts";
 import { generate } from "./generate.ts";
 import { init } from "./init.ts";
@@ -112,7 +112,7 @@ async function main(argv: string[]): Promise<number> {
   if (command === "generate") {
     if (chosen.length === 0) console.log(`${config.models} にモデルがありません`);
     // Tests are made of what is settled: what AEL agrees with, and is pinned.
-    const { outcomes } = await checkSpec(config, models);
+    const { outcomes, shown } = await checkSpec(config, models);
     const open = outcomes.filter((o) => !o.ok);
     if (open.length > 0) {
       open.forEach(tell);
@@ -127,15 +127,19 @@ async function main(argv: string[]): Promise<number> {
         continue;
       }
       const made = await generate(await drive(model), seed);
-      const { made: n, byHand } = await writeSuite(
-        suiteDir(config, model),
-        model,
-        seed,
-        made.traces,
-      );
+      const { made: n, byHand } = await writeSuite(suiteDir(config, model), model, seed, made);
       console.log(
-        `${model.name}: テスト ${n} 本（探した中の ${made.seen} 場面のうち ${made.kept} を通る）${byHand > 0 ? `。ほかに、手で置いた ${byHand} 本はそのまま` : ""}`,
+        `${model.name}: テスト ${n} 本（探した中の ${made.seen} 通りの動きのうち ${made.kept} を通る）${byHand > 0 ? `。ほかに、手で置いた ${byHand} 本はそのまま` : ""}`,
       );
+      for (const { name, seen, kept } of made.scenes) {
+        const why =
+          kept > 0
+            ? ""
+            : seen > 0
+              ? "  ← keep を増やしてください"
+              : `  ← 作った手順に一度も出てきません。${QUINT.traces} か、テスト一本の長さ（${TEST_STEPS}。省くと ${QUINT.steps}）を増やしてください`;
+        console.log(`    ${labelOf(shown?.get(model.name) ?? [], name).trim()}: ${kept} 本${why}`);
+      }
     }
     for (const dir of positionals.length > 0 ? [] : await leftOver(config, models)) {
       await removeSuite(dir);
