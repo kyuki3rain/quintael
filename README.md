@@ -28,6 +28,8 @@ npx quintael pin        # この内容で決まり、と記録する
 npx quintael generate   # テスト群を作る
 ```
 
+要件からテスト群、動く製品までを通した見本は、[お店の順番待ち](examples/waitlist)にあります。
+
 この先の説明では、`npx` を省いて書きます。
 
 Quintael を新しくしたら、もう一度 `init` を実行してください。手で直していないスキルは新しくなり、直したものはそのまま残ります（見分けるための記録が `.quintael/skills.json` です。コミットしてください）。

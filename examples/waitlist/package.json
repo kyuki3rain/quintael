@@ -1,0 +1,9 @@
+{
+  "name": "waitlist-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node src/main.mjs",
+    "test": "node --test \"test/*.test.mjs\""
+  }
+}
