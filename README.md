@@ -6,7 +6,7 @@
 
 ## 始め方
 
-要るのは、Node.js 22.18 以上、git、tar と、macOS か Linux（glibc）です。まだ npm には出していないので、GitHub から入れます。ほかの環境では、AEL を自分で入れ、環境変数 `QUINTAEL_AEL` で場所を教えてください（動きは確かめていません）。
+要るのは、Node.js 26 以上、git、tar と、macOS か Linux（glibc）です。まだ npm には出していないので、GitHub から入れます。ほかの環境では、AEL を自分で入れ、環境変数 `QUINTAEL_AEL` で場所を教えてください（動きは確かめていません）。
 
 ```sh
 npm install -D github:kyuki3rain/quintael
@@ -71,7 +71,7 @@ Quintael を新しくしたら、もう一度 `init` を実行してください
 ```yaml
 - uses: actions/checkout@v6
 - uses: actions/setup-node@v6
-  with: { node-version: 24 }
+  with: { node-version: 26 }
 - uses: actions/cache@v5
   with:
     path: |
