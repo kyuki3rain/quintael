@@ -11,11 +11,10 @@ const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 const START = `# Quintael の設定
 models: ${HOME}/models    # Quint のモデル（名前.qnt）
 testcases: ${HOME}/testcases  # generate が作るテスト群
-steps: 10                  # check で探す、一つの手順の長さ
-samples: 20000             # check で試す手順の数
+steps: 10                  # 一つの手順の長さ
+samples: 20000             # 試す手順の数
 seed: 1                    # 手順を探す乱数の種。random にすると毎回変わる
-# compare:                 # テストを選ぶとき、違いが出たかを見る変数。省いたモデルは全部
-#   stock: [free, last.result]
+traces: 100                # generate が作るテストの数（モデルごと）
 # test: npm test           # check の最後に流すコマンド
 `;
 

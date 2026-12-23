@@ -3,28 +3,25 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Config, Model } from "./config.ts";
-import type { Suite } from "./generate.ts";
 import { quintVersion } from "./quint.ts";
 import { TAKEN, type Trace } from "./trace.ts";
 
 // Raised when the same model would get other tests.
-const GENERATOR = 2;
+const GENERATOR = 3;
 const RECORD = "suite.json";
 const TRACE = ".itf.json";
 
-/** What a model's tests were made from, and what they do not show. */
+/** What a model's tests were made from. */
 interface Record {
   model: string;
   seed: number;
-  tried: number;
-  missed: string[];
   tests: { [file: string]: string };
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-// Not how far was searched: tests stay right when only that is told otherwise.
-const madeFrom = ({ name, text, imports, compare }: Model) =>
-  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports, compare])).slice(0, 16);
+// Not how long or how many: tests stay right when only that is told otherwise.
+const madeFrom = ({ name, text, imports }: Model) =>
+  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports])).slice(0, 16);
 /**
  * A model of other models is there for the promises across them; the tests are theirs. Told from the
  * text, so that nothing has to be parsed to say that nothing changed.
@@ -46,14 +43,6 @@ const json = (text: string): unknown => {
     return undefined;
   }
 };
-
-/** Those that can be read: one cut short, or left in the middle of a merge, is no test to keep. */
-export async function readTraces(dir: string): Promise<Trace[]> {
-  const texts = (await filesIn(dir)).map((f) => readFile(join(dir, f), "utf8"));
-  return (await Promise.all(texts))
-    .map((t) => json(t) as Trace | undefined)
-    .filter((t): t is Trace => Array.isArray(t?.states));
-}
 
 /** The record there, if it is one of ours: another tool may well name a file the same. */
 async function recordIn(dir: string): Promise<Record | undefined> {
@@ -85,15 +74,16 @@ export async function removeSuite(dir: string): Promise<void> {
   await rmdir(dir).catch(() => {});
 }
 
-/** Named after what it does, so a test that stays keeps its file. */
+/** Named after what it does; the same one twice is one file. */
 function fileName(t: Trace, text: string): string {
   const ops = t.states.slice(1).map((s) => String(s[TAKEN]));
   return `${ops.slice(0, 5).join("-") || "init"}-${hash(text).slice(0, 8)}${TRACE}`;
 }
 
-export async function writeSuite(dir: string, model: Model, seed: number, s: Suite) {
+/** Puts the tests in place of those there were; how many there are now. */
+export async function writeSuite(dir: string, model: Model, seed: number, traces: Trace[]) {
   const tests = new Map(
-    [...s.kept, ...s.added].map((t) => {
+    traces.map((t) => {
       const text = render(t);
       return [fileName(t, text), text];
     }),
@@ -104,11 +94,10 @@ export async function writeSuite(dir: string, model: Model, seed: number, s: Sui
   const record: Record = {
     model: madeFrom(model),
     seed,
-    tried: s.tried,
-    missed: s.missed,
     tests: Object.fromEntries([...tests].map(([f, t]) => [f, hash(t)] as const).sort()),
   };
   await writeFile(join(dir, RECORD), render(record));
+  return tests.size;
 }
 
 /** Why the tests are not the model's, if they are not. */
@@ -116,7 +105,7 @@ export async function staleness(dir: string, model: Model): Promise<string | und
   if (!existsSync(join(dir, RECORD))) return "テスト群がまだありません";
   const record = await recordIn(dir);
   if (!record) return `${RECORD} を読めません`;
-  if (record.model !== madeFrom(model)) return "テスト群が今のモデルと設定より古いです";
+  if (record.model !== madeFrom(model)) return "テスト群が今のモデルより古いです";
   const files = await filesIn(dir);
   const same =
     files.join() === Object.keys(record.tests).sort().join() &&

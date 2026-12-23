@@ -2,7 +2,7 @@ import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Driven } from "./drive.ts";
 import { each, inTemp, quint } from "./quint.ts";
-import { anyOperation, depths, params, readTrace, type Trace } from "./trace.ts";
+import { DRIVER, depths, driver, readTrace, type Trace } from "./trace.ts";
 
 /**
  * Orders of operations that break a promise, and what the search never reached. It samples, so
@@ -25,21 +25,10 @@ export const findHoles = (model: Driven, seed: number): Promise<Findings> =>
   inTemp(async (dir) => {
     const { invariants, observations } = model;
     const file = join(dir, "quintael-drive.qnt");
-    const ops = Object.entries(model.operations).map(([op, args]) => {
-      const p = params(Object.keys(args));
-      return `  action ${op}${p} = M::${op}${p}`;
-    });
-    const watched = [
-      ...invariants.map((p) => `  invariant ${p} = M::${p}`),
-      ...observations.map((o) => `  observation ${o} = M::${o}`),
-    ];
-    await writeFile(
-      file,
-      `${model.text}\nmodule quintael_drive {\n  import ${model.name} as M\n${ops.join("\n")}\n${watched.join("\n")}\n  action init = M::init\n${anyOperation(model, "M")}\n}\n`,
-    );
+    await writeFile(file, driver(model));
     const run = (steps: number, more: string[]) =>
       quint([
-        ...["run", file, "--main", "quintael_drive", "--max-steps", `${steps}`],
+        ...["run", file, "--main", DRIVER, "--max-steps", `${steps}`],
         ...["--max-samples", `${model.samples}`, "--seed", `${seed}`, "--n-threads", "1", ...more],
       ]);
     // All at once first; only what breaks is looked at again, near first, for a short way there.

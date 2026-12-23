@@ -94,8 +94,6 @@ interface Unit {
 }
 export interface Parsed {
   text: string;
-  /** Where the module starts, after any comments. */
-  start: number;
   declarations: Node[];
   /** The text of a node: from, and up to but not including. */
   range(node: Node): [number, number];
@@ -113,7 +111,7 @@ export const parse = (
     const r = await quint(["parse", file, "--out", ir, "--source-map", map]);
     if (r.code !== 0) throw new Error(`${module}.qnt を読めません:\n${r.out.trim()}`);
     const tree = JSON.parse(await readFile(ir, "utf8")) as {
-      modules: { id: number; name: string; declarations: Node[] }[];
+      modules: { name: string; declarations: Node[] }[];
     };
     const places = JSON.parse(await readFile(map, "utf8")) as {
       map: Record<string, [number, { index: number }, { index: number } | undefined]>;
@@ -124,16 +122,14 @@ export const parse = (
     // Quint counts characters; a string here counts some of them, such as emoji, as two.
     const at = [0];
     for (const c of text) at.push((at.at(-1) ?? 0) + c.length);
-    const range = ({ id, kind }: { id: number; kind: string }): [number, number] => {
-      const p = places.map[id];
-      if (!p) throw new Error(`Quint が ${kind} の場所を教えません`);
-      return [at[p[1].index] ?? text.length, at[(p[2] ?? p[1]).index + 1] ?? text.length];
-    };
     return {
       text,
-      start: range({ id: found.id, kind: "module" })[0],
       declarations: found.declarations,
-      range,
+      range: (node) => {
+        const p = places.map[node.id];
+        if (!p) throw new Error(`Quint が ${node.kind} の場所を教えません`);
+        return [at[p[1].index] ?? text.length, at[(p[2] ?? p[1]).index + 1] ?? text.length];
+      },
     };
   }, imports);
 

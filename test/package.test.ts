@@ -28,7 +28,6 @@ test("the package, once installed, checks and pins the example", async () => {
   const examples = join(HERE, "examples");
   await cp(join(examples, "stock.qnt"), join(root, ".quintael/models/stock.qnt"));
   await cp(join(examples, "stock.k"), join(root, ".ael/stock.k"));
-  await cp(join(examples, "config.yml"), join(root, ".quintael/config.yml"));
 
   assert.match(
     await told("npx", ["quintael", "pin"]),

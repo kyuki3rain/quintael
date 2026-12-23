@@ -28,7 +28,7 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const CONFIG = "steps: 5\nsamples: 2000\ncompare: { seat: [result] }\n";
+const CONFIG = "steps: 5\nsamples: 2000\ntraces: 30\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -128,7 +128,7 @@ describe("quintael", { concurrency: 3 }, () => {
 
     const made = await cli("generate");
     assert.equal(made.code, 0, made.out);
-    assert.match(made.out, /\n {2}比べた変数: result\n/);
+    assert.match(made.out, /seat: テスト \d+ 本/);
     for (const t of traces(tests)) await play(t, room());
     const wrong = await Promise.allSettled(traces(tests).map((t) => play(t, room(true))));
     assert.ok(wrong.some((r) => r.status === "rejected"));
@@ -136,7 +136,7 @@ describe("quintael", { concurrency: 3 }, () => {
     const all = async () =>
       Promise.all([...(await files()), "suite.json"].map((f) => readFile(join(tests, f), "utf8")));
     const first = await all();
-    assert.equal((await cli("generate", "--fresh")).code, 0);
+    assert.equal((await cli("generate")).code, 0);
     assert.deepEqual(await all(), first);
 
     await writeFile(
@@ -148,21 +148,37 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match(checked.out, /product-ran[\s\S]*✗ 製品[\s\S]*終了コード 3/);
   });
 
-  test("a changed model keeps the tests that still hold and adds what is needed", async () => {
-    const { cli, models, files, pin } = await project();
+  test("a test tells the operation and its arguments by their own names, whatever step says", async () => {
+    const made = async (model: string) => {
+      const { cli, tests, pin } = await project(model);
+      await pin();
+      assert.equal((await cli("generate")).code, 0);
+      return traces(tests).flatMap((t) => t.states.slice(1));
+    };
+    const picked = (s: Record<string, unknown>) =>
+      (s["mbt::nondetPicks"] as Record<string, { tag: string }>).who?.tag;
+    const other = await made(
+      seat().replace("nondet who = PEOPLE.oneOf() any { take(who), leave(who)", (s) =>
+        s.replaceAll("who", "p"),
+      ),
+    );
+    assert.ok(other.length > 0 && other.every((s) => picked(s) === "Some"));
+    const one = await made(seat().replace("any { take(who), leave(who) }", "take(who)"));
+    assert.ok(one.length > 0 && one.every((s) => s["mbt::actionTaken"] === "take"));
+  });
+
+  test("a changed model gets tests of its own in place of the old ones", async () => {
+    const { cli, models, tests, pin } = await project();
     await pin();
     assert.equal((await cli("generate")).code, 0);
-    const before = await files();
     // Now anyone may leave for the one who holds the seat.
     await writeFile(join(models, "seat.qnt"), seat('holder != ""'));
-    assert.match((await cli("check")).out, /今のモデルと設定より古い/);
+    assert.match((await cli("check")).out, /今のモデルより古い/);
     await pin();
-    const made = await cli("generate");
-    const [, kept, , gone] = /残した (\d+)、足した (\d+)、外した (\d+)/.exec(made.out) ?? [];
-    assert.ok(Number(kept) > 0 && Number(gone) > 0, made.out);
-    assert.equal(Number(kept) + Number(gone), before.length);
-    const after = await files();
-    assert.equal(before.filter((f) => after.includes(f)).length, Number(kept));
+    const before = await Promise.allSettled(traces(tests).map((t) => play(t, room(true))));
+    assert.ok(before.some((r) => r.status === "rejected"));
+    assert.equal((await cli("generate")).code, 0);
+    for (const t of traces(tests)) await play(t, room(true));
     const checked = await cli("check");
     assert.equal(checked.code, 0, checked.out);
   });
@@ -284,6 +300,12 @@ describe("quintael", { concurrency: 3 }, () => {
     await told("leave(who) }", 'leave("a") }', /leave に渡すものは、nondet で/);
     await told("leave(who) }", "holder' = who }", /値の選び方と操作だけを並べて/);
     await told("nondet who = PEOPLE", 'nondet who = Set("a")', /名前を付けた集合から選んで/);
+    // The place is told right after characters a string counts as two.
+    await told(
+      "action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who) }",
+      "// 🎉🎉\n  action step = { nondet who = PEOPLE.oneOf() any { take(who), holder' = who }",
+      /並べてください: holder' = who\n/,
+    );
     await told("action step", "action stop", /seat\.qnt に step が無く/);
   });
 
@@ -308,29 +330,8 @@ describe("quintael", { concurrency: 3 }, () => {
     );
     assert.match((await cli("check", "--samples", "0")).out, /--samples は 1 以上/);
     // Nor are the tests old when only how far to search is told otherwise.
-    await writeFile(
-      join(root, ".quintael/config.yml"),
-      "steps: 4\nsamples: 1000\ncompare: { seat: [result] }\n",
-    );
+    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 1000\ntraces: 20\n");
     assert.equal((await cli("check")).code, 0);
-    // What to compare is no part of the spec: only the tests are to be made again.
-    const compare = (what: string) =>
-      writeFile(join(root, ".quintael/config.yml"), `compare: ${what}\n`);
-    await compare("{ seat: [result, holder] }");
-    assert.match(
-      (await cli("check")).out,
-      /✓ pin\n[\s\S]*と設定より古い[\s\S]*次: quintael generate/,
-    );
-    for (const [what, by] of [
-      ["{ seat: [reslt] }", /seat の reslt は、モデルの変数/],
-      ["{ seat: [result, holder.x] }", /seat の holder\.x は、モデルの変数/],
-      ["{ sheet: [result] }", /モデル sheet がありません/],
-      ["[result]", /compare には、モデルごとに/],
-    ] as const) {
-      await compare(what);
-      assert.match((await cli("check")).out, by);
-    }
-    await compare("{ seat: [result] }");
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
     assert.equal(changed.code, 1);
@@ -339,26 +340,6 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal((await cli("check")).code, 0);
     await rm(join(tests, (await files())[0] ?? ""));
     assert.match((await cli("check")).out, /書き換えられています[\s\S]*次: quintael generate/);
-  });
-
-  test("no word of a model's own is taken for one of Quintael's", async () => {
-    // Every difference found has to be one a person could see: none is there for the name alone.
-    const told = async (...words: [string, string][]) => {
-      const text = words.reduce((t, [from, to]) => t.replaceAll(from, to), seat());
-      const { cli, pin } = await project(text);
-      await pin();
-      const made = await cli("generate");
-      assert.equal(made.code, 0, made.out);
-      return /壊し方 \d+ のうち \d+ を見つけます/.exec(made.out)?.[0];
-    };
-    const plain = await told();
-    assert.ok(plain);
-    // In turn: each keeps all the processors busy.
-    assert.equal(await told(['"a"', '"broken"'], ["module seat {", "module seat { // 🎉"]), plain);
-    assert.equal(
-      await told(["module seat {", "// module seat 🎉\nmodule seat {"], ["leave", "take1"]),
-      plain,
-    );
   });
 
   test("tests of a model that is gone are told and taken away; a record cut short is made again", async () => {
