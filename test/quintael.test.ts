@@ -179,20 +179,68 @@ describe("quintael", { concurrency: 3 }, () => {
     const short = trace([], ["a"]);
     const other = trace([], ["b"]);
     const long = trace([], ["a"], ["a", "b"]);
-    assert.deepEqual(pick([short, other, long, short], 1), { traces: [long], seen: 2, kept: 2 });
+    const told = [short, other, long, short].map((trace) => ({ trace, scenes: [] as string[][] }));
+    assert.deepEqual(pick(told, 1, []), { traces: [long], seen: 2, kept: 2, scenes: [] });
     // Room for more is filled with the rest, none of them twice.
-    assert.deepEqual(pick([short, other, long, short], 9).traces, [long, short, other]);
+    assert.deepEqual(pick(told, 9, []).traces, [long, short, other]);
+    // A scene the model names comes first, however little else there is with it.
+    const named = [
+      { trace: long, scenes: [] },
+      { trace: other, scenes: [[], ["rare"]] },
+    ];
+    const one = pick(named, 1, ["rare", "never"]);
+    assert.deepEqual(one.traces, [other]);
+    assert.deepEqual(one.scenes, [
+      { name: "rare", seen: 1, kept: 1 },
+      { name: "never", seen: 0, kept: 0 },
+    ]);
 
     const { cli, tests, files, pin } = await project();
     await pin();
     const made = await cli("generate");
-    assert.match(made.out, /seat: テスト 30 本（探した中の (\d+) 場面のうち \1 を通る）/);
+    assert.match(made.out, /seat: テスト 30 本（探した中の (\d+) 通りの動きのうち \1 を通る）/);
     for (const f of await files()) {
       const lines = (await readFile(join(tests, f), "utf8")).trimEnd().split("\n");
       const from = lines.indexOf('  "states": [') + 1;
       const states = lines.slice(from, -2).map((l) => JSON.parse(l.replace(/,$/, "")));
       assert.deepEqual(JSON.parse(lines.join("\n")).states, states);
     }
+  });
+
+  test("each scene the model names is in a test, and the ones that are in none are told", async () => {
+    const more = `  observation bothIn = false
+  observation bGotIt = holder == "b" and result == Ok
+`;
+    const { root, cli, tests } = await project(seat(undefined, more));
+    // Seen in the tests themselves: what is counted is what is there.
+    const having = (is: (s: Record<string, unknown>) => boolean) =>
+      traces(tests).filter((t) => t.states.some(is)).length;
+    const result = (s: Record<string, unknown>) => (s.result as { tag: string }).tag;
+    const write = (config: string) => writeFile(join(root, ".quintael/config.yml"), config);
+    // A scene that cannot come about is an error to `check`; here it is only what `generate` says.
+    await run(process.execPath, [join(root, "fake-ael.cjs"), "pin"], root);
+    for (const steps of [5, 1]) {
+      await write(`${CONFIG}test-steps: ${steps}\n`);
+      const made = await cli("generate");
+      assert.equal(made.code, 0, made.out);
+      const waits = having((s) => result(s) === "Taken");
+      const got = having((s) => s.holder === "b" && result(s) === "Ok");
+      assert.equal(waits > 0, steps > 1);
+      assert.match(made.out, new RegExp(`take_a_seat（someoneWaits）: ${waits} 本`));
+      assert.match(made.out, new RegExp(`bGotIt: ${got} 本`));
+      assert.match(made.out, /bothIn: 0 本 {2}← .*test-steps/);
+      assert.ok(traces(tests).every((t) => t.states.length === steps + 1));
+      assert.ok(traces(tests).every((t) => !JSON.stringify(t).includes("quintael_")));
+    }
+    // Short tests do not make the search short, and what no test shows stays told.
+    const checked = await cli("check");
+    assert.match(
+      checked.out,
+      /✓ テスト群 seat\n[\s\S]*take_a_seat（someoneWaits）の場面を通るテスト/,
+    );
+    assert.doesNotMatch((await cli("check", "--all")).out, /someoneWaits）の場面が一度も/);
+    await write(`${CONFIG}test-steps: 5\nkeep: 1\n`.replace("keep: 30\n", ""));
+    assert.match((await cli("generate")).out, /テスト 1 本/);
   });
 
   test("a changed model gets tests of its own in place of the old ones", async () => {
@@ -395,7 +443,7 @@ describe("quintael", { concurrency: 3 }, () => {
     );
     assert.match(
       (await cli("check")).out,
-      /✗ テスト群 seat\n.*max-steps 5 → 4、n-traces 200 → 100、keep 30 → 20（quintael generate）/,
+      /✗ テスト群 seat\n.*テスト一本の長さ 5 → 4、n-traces 200 → 100、keep 30 → 20（quintael generate）/,
     );
     assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);

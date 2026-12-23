@@ -2,17 +2,18 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Config, code, type Model, QUINT } from "./config.ts";
+import { type Config, code, type Model, QUINT, TEST_STEPS } from "./config.ts";
+import type { Picked } from "./pick.ts";
 import { quintVersion } from "./quint.ts";
 import { TAKEN, type Trace } from "./trace.ts";
 
 // Raised when the same model would get other tests.
-const GENERATOR = 5;
+const GENERATOR = 6;
 const RECORD = "suite.json";
 const TRACE = ".itf.json";
 
 const settingsOf = (model: Model) => ({
-  [QUINT.steps]: model.steps,
+  [TEST_STEPS]: model.testSteps,
   [QUINT.traces]: model.traces,
   keep: model.keep,
 });
@@ -24,6 +25,8 @@ interface Record {
   /** The settings that say which tests there are. Not `seed`: a flag may have told another. */
   settings: { [option: string]: number };
   tests: { [file: string]: string };
+  /** For each scene the model names, how many of the tests it comes about in. */
+  scenes: { [name: string]: number };
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -119,7 +122,12 @@ function fileName(t: Trace, text: string): string {
 }
 
 /** Puts the tests in place of those made before; how many there are now, and how many made by hand. */
-export async function writeSuite(dir: string, model: Model, seed: number, traces: Trace[]) {
+export async function writeSuite(
+  dir: string,
+  model: Model,
+  seed: number,
+  { traces, scenes }: Picked,
+) {
   const tests = new Map(
     traces.map((t) => {
       const text = renderTrace(t);
@@ -135,10 +143,17 @@ export async function writeSuite(dir: string, model: Model, seed: number, traces
     seed,
     settings: settingsOf(model),
     tests: Object.fromEntries([...tests].map(([f, t]) => [f, hash(t)] as const).sort()),
+    scenes: Object.fromEntries(scenes.map((s) => [s.name, s.kept])),
   };
   await writeFile(join(dir, RECORD), render(record));
   return { made: tests.size, byHand: (await filesIn(dir)).filter((f) => !tests.has(f)).length };
 }
+
+/** The scenes the model names that none of its tests shows. */
+export const missing = async (dir: string): Promise<string[]> =>
+  Object.entries((await recordIn(dir))?.scenes ?? {})
+    .filter(([, n]) => n === 0)
+    .map(([name]) => name);
 
 /** Why the tests are not the model's, if they are not. */
 export async function staleness(dir: string, model: Model): Promise<string | undefined> {
@@ -148,7 +163,7 @@ export async function staleness(dir: string, model: Model): Promise<string | und
   if (record.model !== madeFrom(model)) return "テスト群が今のモデルより古いです";
   const told = Object.entries(settingsOf(model)).filter(([k, v]) => record.settings?.[k] !== v);
   if (told.length > 0)
-    return `テスト群を作ったあとに設定が変わっています: ${told.map(([k, v]) => `${k} ${record.settings?.[k]} → ${v}`).join("、")}`;
+    return `テスト群を作ったあとに設定が変わっています: ${told.map(([k, v]) => `${k === TEST_STEPS ? "テスト一本の長さ" : k} ${record.settings?.[k]} → ${v}`).join("、")}`;
   const there = await generatedIn(dir, record);
   const made = Object.entries(record.tests);
   if (made.some(([f, h]) => hash(there.get(f) ?? "") !== h))
