@@ -409,6 +409,54 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("check")).out, /書き換えられています[\s\S]*次: quintael generate/);
   });
 
+  test("a test put there by hand is left alone; those made before are not, whoever laid them out", async () => {
+    const { root, cli, tests, files, pin, models } = await project();
+    await pin();
+    assert.equal((await cli("generate")).code, 0);
+    const made = await files();
+    const [first = ""] = made;
+    const text = await readFile(join(tests, first), "utf8");
+    await writeFile(join(tests, "mine.itf.json"), text);
+    // Laid out otherwise, with nothing in it changed.
+    await writeFile(join(tests, first), JSON.stringify(JSON.parse(text)));
+    const checked = await cli("check");
+    assert.equal(checked.code, 0, checked.out);
+    assert.match((await cli("generate")).out, /手で置いた 1 本はそのまま/);
+    assert.deepEqual((await files()).sort(), [...made, "mine.itf.json"].sort());
+
+    // As after a merge: a test the other side had made, which the record there does not tell of.
+    const record = JSON.parse(await readFile(join(tests, "suite.json"), "utf8"));
+    delete record.tests[first];
+    await writeFile(join(tests, "suite.json"), JSON.stringify(record));
+    assert.match((await cli("check")).out, /✗ テスト群 seat\n\s+前に作ったテストが残っています/);
+    await writeFile(join(root, ".quintael/config.yml"), CONFIG.replace("keep: 30", "keep: 3"));
+    assert.equal((await cli("generate")).code, 0);
+    assert.equal((await files()).length, 4);
+
+    // A value changed is a change, and the file is made again.
+    const [other = ""] = (await files()).filter((f) => f !== "mine.itf.json");
+    const was = await readFile(join(tests, other), "utf8");
+    await writeFile(join(tests, other), was.replace('"Quiet"', '"Ok"'));
+    assert.match((await cli("check")).out, /✗ テスト群 seat\n\s+.*書き換えられています/);
+    assert.equal((await cli("generate")).code, 0);
+    assert.equal(await readFile(join(tests, other), "utf8"), was);
+
+    // With the model gone, what it made goes and what was made by hand stays.
+    await rm(join(models, "seat.qnt"));
+    await writeFile(join(root, "bound.json"), "[]");
+    assert.equal((await cli("generate")).code, 0);
+    assert.deepEqual(await readdir(tests), ["mine.itf.json"]);
+  });
+
+  test("a model AEL names nowhere is searched, not taken for settled", async () => {
+    const { root, cli } = await project(seat('holder != ""'));
+    await writeFile(join(root, "bound.json"), "[]");
+    const r = await cli("check");
+    assert.equal(r.code, 1);
+    assert.match(r.out, /seat\.qnt を verified_by に挙げている要件も性質もありません/);
+    assert.match(r.out, /✓ モデル seat\n/);
+  });
+
   test("tests of a model that is gone are told and taken away; a record cut short is made again", async () => {
     const { root, cli, tests, pin, models, bind } = await project();
     await pin();

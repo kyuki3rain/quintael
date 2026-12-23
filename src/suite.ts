@@ -45,6 +45,12 @@ const renderTrace = ({ states, ...head }: Trace) => {
   return `{\n${lines.join("\n")}\n  "states": [\n${told}\n  ]\n}\n`;
 };
 
+/** The same text however it was laid out since: a formatter may have gone over it. */
+const plain = (text: string) => {
+  const t = json(text) as Trace | undefined;
+  return Array.isArray(t?.states) ? renderTrace(t) : text;
+};
+
 export const suiteDir = (config: Config, model: Model) =>
   join(config.root, config.testcases, model.name);
 
@@ -81,21 +87,38 @@ export async function leftOver(config: Config, models: Model[]): Promise<string[
     .map((d) => join(root, d));
 }
 
+/**
+ * The files there that were generated, with their text: those in the record, and those whose name
+ * still tells what is in them, as after a merge that kept the record of one side. Any other was put
+ * there by hand.
+ */
+async function generatedIn(dir: string, record: Record | undefined): Promise<Map<string, string>> {
+  const files = await filesIn(dir);
+  const texts = await Promise.all(
+    files.map(async (f) => plain(await readFile(join(dir, f), "utf8"))),
+  );
+  const all = files.map((f, i) => [f, texts[i] ?? ""] as const);
+  return new Map(
+    all.filter(([f, t]) => Object.hasOwn(record?.tests ?? {}, f) || f.endsWith(tail(t))),
+  );
+}
+
 /** Takes away what was generated there, and nothing else. */
 export async function removeSuite(dir: string): Promise<void> {
-  const { tests } = (await recordIn(dir)) ?? { tests: {} };
-  const made = (await filesIn(dir)).filter((f) => f in tests);
-  for (const f of [...made, RECORD]) await rm(join(dir, f));
+  const made = await generatedIn(dir, await recordIn(dir));
+  for (const f of [...made.keys(), RECORD]) await rm(join(dir, f));
   await rmdir(dir).catch(() => {});
 }
+
+const tail = (text: string) => `-${hash(text).slice(0, 8)}${TRACE}`;
 
 /** Named after what it does; the same one twice is one file. */
 function fileName(t: Trace, text: string): string {
   const ops = t.states.slice(1).map((s) => String(s[TAKEN]));
-  return `${ops.slice(0, 5).join("-") || "init"}-${hash(text).slice(0, 8)}${TRACE}`;
+  return `${ops.slice(0, 5).join("-") || "init"}${tail(text)}`;
 }
 
-/** Puts the tests in place of those there were; how many there are now. */
+/** Puts the tests in place of those made before; how many there are now, and how many made by hand. */
 export async function writeSuite(dir: string, model: Model, seed: number, traces: Trace[]) {
   const tests = new Map(
     traces.map((t) => {
@@ -104,7 +127,8 @@ export async function writeSuite(dir: string, model: Model, seed: number, traces
     }),
   );
   await mkdir(dir, { recursive: true });
-  for (const f of await filesIn(dir)) if (!tests.has(f)) await rm(join(dir, f));
+  const before = await generatedIn(dir, await recordIn(dir));
+  for (const f of before.keys()) if (!tests.has(f)) await rm(join(dir, f));
   for (const [f, text] of tests) await writeFile(join(dir, f), text);
   const record: Record = {
     model: madeFrom(model),
@@ -113,7 +137,7 @@ export async function writeSuite(dir: string, model: Model, seed: number, traces
     tests: Object.fromEntries([...tests].map(([f, t]) => [f, hash(t)] as const).sort()),
   };
   await writeFile(join(dir, RECORD), render(record));
-  return tests.size;
+  return { made: tests.size, byHand: (await filesIn(dir)).filter((f) => !tests.has(f)).length };
 }
 
 /** Why the tests are not the model's, if they are not. */
@@ -125,11 +149,9 @@ export async function staleness(dir: string, model: Model): Promise<string | und
   const told = Object.entries(settingsOf(model)).filter(([k, v]) => record.settings?.[k] !== v);
   if (told.length > 0)
     return `テスト群を作ったあとに設定が変わっています: ${told.map(([k, v]) => `${k} ${record.settings?.[k]} → ${v}`).join("、")}`;
-  const files = await filesIn(dir);
-  const same =
-    files.join() === Object.keys(record.tests).sort().join() &&
-    (await Promise.all(files.map((f) => readFile(join(dir, f), "utf8")))).every(
-      (t, i) => hash(t) === record.tests[files[i] ?? ""],
-    );
-  return same ? undefined : "テスト群が作られたあとに書き換えられています";
+  const there = await generatedIn(dir, record);
+  const made = Object.entries(record.tests);
+  if (made.some(([f, h]) => hash(there.get(f) ?? "") !== h))
+    return "テスト群が作られたあとに書き換えられています";
+  return there.size > made.length ? "前に作ったテストが残っています" : undefined;
 }

@@ -116,8 +116,11 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
   const settled = models.filter((m) => {
     const own = filesOfModel(config, m);
     const from = entities.filter((e) => filesOf(e).some((f) => own.includes(f ?? "")));
+    // Nor does it name one that no entry stands for: what is not pinned is not settled.
     return (
-      !none && ![...own, ...from.map((e) => e.entity.loc.file)].some((f) => pending.includes(f))
+      !none &&
+      own.every((f) => entities.some((e) => filesOf(e).includes(f))) &&
+      ![...own, ...from.map((e) => e.entity.loc.file)].some((f) => pending.includes(f))
     );
   });
   return { outcomes, shown: link.shown, settled: new Set(settled.map((m) => m.name)) };
