@@ -17,11 +17,11 @@ description: AEL の要件のうち状態や順番が絡むものを Quint の�
 |---|---|
 | 絡まない | 別々のモデル |
 | 相手の結果だけが要る | 別々のまま、「支払いが成功した」「失敗した」を操作にする |
-| 約束が両方にまたがる | 二つを import する小さなモデルを足し、またがる約束だけを書く（`.yml` に `observe` を書かない） |
+| 約束が両方にまたがる | 二つを import する小さなモデルを足し、またがる約束だけを書く（テスト群は作られない） |
 
 変数の名前は、モデルをまたいで重ねない。import したときにぶつかる。引数に使う集合は、import したものも自分の名前で定義し直す（`pure val WHO = NAMES`）。
 
-## 二つのファイル
+## 書く形
 
 `.quintael/models/<名前>.qnt`（モジュール名も同じ。一つのファイルに一つ。隣のファイルは `import seat as S from "./seat"` で読める）:
 
@@ -42,21 +42,18 @@ module seat {
 
   // 守る約束（AEL の invariant.taken_by_someone）
   val takenBySomeone = result == Taken implies holder != ""
+  // 一度は起きるはずの場面（AEL の requirement.take_a_seat）
   val someoneWaits = result == Taken
+
+  // 外からできること
+  action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who) } }
+  // 要件の上で、使う人が知れること
+  val _observed = ["result"]
 }
 ```
 
-`.quintael/models/<名前>.yml`:
-
-```yaml
-operations:               # 外からできること。引数には、値を選ぶ集合の名前
-  take: { who: PEOPLE }
-  leave: { who: PEOPLE }
-observe: [result]         # 外から見えるもの。変数か、その中の項目（last.result）
-reaches: [someoneWaits]   # 探す中で一度は起きるはずのこと
-# steps: 10               # 一つの手順の長さ
-# samples: 20000          # 試す手順の数
-```
+- `step` には、名前を付けた集合から値を選ぶこと（`nondet`）と、操作を並べることだけを書く。条件や代入は操作の中に書く。
+- `_observed` には、変数か、その中の項目（`last.result`）の名前を並べる。要件を読んで、使う人が知れると言えるものだけにする。実装は見ない。省くと全部の変数。
 
 ## AEL に対応を書く
 
@@ -65,24 +62,24 @@ reaches: [someoneWaits]   # 探す中で一度は起きるはずのこと
 ```python
 # .ael/seat.k
 impl.Bind(ref.requirement("take_a_seat")) {
-    verified_by = [impl.file(".quintael/models/seat.qnt"), impl.file(".ael/seat.k")]
+    verified_by = [impl.file(".quintael/models/seat.qnt", "someoneWaits"), impl.file(".ael/seat.k")]
 }
 impl.Bind(ref.invariant("taken_by_someone")) {
     verified_by = [impl.file(".quintael/models/seat.qnt", "takenBySomeone"), impl.file(".ael/seat.k")]
 }
 ```
 
-- 性質には、二つ目の引数に、モデルでの約束の名前だけを書く。
+- 二つ目の引数には、モデルでの名前だけを書く。性質にはいつも成り立つ約束、要件には一度は起きるはずの場面。場面が二つ以上なら `impl.file` を並べる。
 - **その要件が書かれているファイル自身も挙げる。** 要件の文が変わったことに気づくため。
 - import される共通のファイルも、どれかの `verified_by` に挙げる。
 
 ## 書き方の決まり
 
 - **操作はいつでもできるようにする。** 「ボタンが出ていないから押せない」と仮定しない。画面を開いたまま状況が変わることもある。できないときは、断る結果を返す。
-- **操作の中で値を選ばない**（`nondet`、`oneOf`）。選ぶものは引数にする。
+- **操作の中で値を選ばない**（`nondet`、`oneOf`）。引数にして、`step` で選ぶ。
 - 時間は「期限が過ぎる」のような操作にする。長さそのものはモデルに入らないので、控えに書く。
 - 値の範囲は、ぶつかり合いが起きる最小にする。在庫が 1 個だと「2 個目が漏れる」穴は見えない。人は、取り合いに負ける人が出る数にする。
-- `reaches` には、断られる場面や端の場面を入れる。一度も起きないなら、穴が無いことも信用できない。
+- 要件の場面には、断られる所や端の所を選ぶ。一度も起きないなら、穴が無いことも信用できない。
 
 ## 照合
 
@@ -96,4 +93,4 @@ impl.Bind(ref.invariant("taken_by_someone")) {
 
 ## 次
 
-**`quintael check` を流し、最後に出る「次」に従う。** `.yml` だけを変えたときは、モデルの名前を付けて `quintael check <名前>`（変わったと見分けられず、飛ばされるため）。 直した要件とモデルは、pin するまでエラーに出る。直していないものが混じっていたら、うっかり変えているので戻す。
+**`quintael check` を流し、最後に出る「次」に従う。**直した要件とモデルは、pin するまでエラーに出る。直していないものが混じっていたら、うっかり変えているので戻す。

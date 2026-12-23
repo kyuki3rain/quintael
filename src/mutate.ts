@@ -1,4 +1,4 @@
-import type { Model } from "./config.ts";
+import type { Driven } from "./drive.ts";
 import { expressions, type Node, type Parsed, parse, reachable } from "./quint.ts";
 
 /** The model with one thing wrong in it. */
@@ -15,7 +15,7 @@ const own = (name: string) => `${BROKEN}_${name}`;
  * The model under another name, with its variables renamed: Quint tells the variables of two
  * modules apart by name only.
  */
-async function twin(model: Model): Promise<Parsed> {
+async function twin(model: Driven): Promise<Parsed> {
   const parsed = await parse(model.text, model.name, model.imports);
   const vars = new Set(parsed.declarations.filter((d) => d.kind === "var").map((d) => d.name));
   const at = new Set<number>();
@@ -45,7 +45,7 @@ const SWAPS: Record<string, string[]> = {
 };
 
 /** Every way the model is broken, in the order of its text. */
-export async function breakings(model: Model): Promise<Broken[]> {
+export async function breakings(model: Driven): Promise<Broken[]> {
   const p = await twin(model);
   const slice = (n: Node) => p.text.slice(...p.range(n));
   const kin = new Map<string, string[]>();

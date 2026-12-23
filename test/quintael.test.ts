@@ -10,8 +10,8 @@ import { run } from "../src/ael.ts";
 
 const CLI = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
 
-/** One seat, taken and left; `leave` as told. */
-const seat = (leave = "holder == who", more = "") => `module seat {
+/** One seat, taken and left; `leave` as told, and more operations if there are. */
+const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   type Result = Quiet | Ok | Taken | NotYours
   pure val PEOPLE = Set("a", "b")
   var holder: str
@@ -25,16 +25,11 @@ const seat = (leave = "holder == who", more = "") => `module seat {
     else all { holder' = holder, result' = NotYours }
   val own_leaves = result == NotYours implies holder != ""
   val someoneWaits = result == Taken
+  val _observed = ["result"]
+  action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const HOW = `operations:
-  take: { who: PEOPLE }
-  leave: { who: PEOPLE }
-observe: [result]
-reaches: [someoneWaits]
-steps: 5
-samples: 2000
-`;
+const CONFIG = "steps: 5\nsamples: 2000\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -62,13 +57,13 @@ if (command === "check") {
 const file = (path: string, purpose?: string) => ({ kind: "file", path, purpose });
 const SPEC = file(".ael/seat.k");
 const SEAT = ".quintael/models/seat.qnt";
-const TAKES = {
+const takes = (scene = "someoneWaits") => ({
   kind: "requirement",
   id: "take_a_seat",
-  verified_by: [file(SEAT), SPEC],
-};
+  verified_by: [file(SEAT, scene), SPEC],
+});
 
-async function project(model = seat(), how = HOW) {
+async function project(model = seat(), scene?: string) {
   const root = await mkdtemp(join(tmpdir(), "quintael-test-"));
   const ael = join(root, "fake-ael.cjs");
   await writeFile(ael, AEL);
@@ -80,10 +75,10 @@ async function project(model = seat(), how = HOW) {
   const models = join(root, ".quintael/models");
   await mkdir(models);
   await writeFile(join(models, "seat.qnt"), model);
-  await writeFile(join(models, "seat.yml"), how);
+  await writeFile(join(root, ".quintael/config.yml"), CONFIG);
   await writeFile(join(root, ".ael/seat.k"), "one person");
   const bind = (...entries: object[]) =>
-    writeFile(join(root, "bound.json"), JSON.stringify([TAKES, ...entries]));
+    writeFile(join(root, "bound.json"), JSON.stringify([takes(scene), ...entries]));
   await bind();
   const pin = async () => {
     const r = await cli("pin");
@@ -144,7 +139,10 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal((await cli("generate", "--fresh")).code, 0);
     assert.deepEqual(await all(), first);
 
-    await writeFile(join(root, ".quintael/config.yml"), "test: echo product-ran && exit 3\n");
+    await writeFile(
+      join(root, ".quintael/config.yml"),
+      `${CONFIG}test: echo product-ran && exit 3\n`,
+    );
     const checked = await cli("check");
     assert.equal(checked.code, 1);
     assert.match(checked.out, /product-ran[\s\S]*✗ 製品[\s\S]*終了コード 3/);
@@ -181,7 +179,7 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal(r.code, 1);
     assert.match(
       r.out,
-      /own（own_leaves）が破れる手順:\n\s+1\. leave\([ab]\) → result: NotYours\n/,
+      /own（own_leaves）が破れる手順:\n\s+1\. leave\([ab]\) → holder: , result: NotYours\n/,
     );
     assert.match(r.out, /モデルで確かめない性質: alone/);
     const refused = await cli("pin");
@@ -191,9 +189,9 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match(r.out, /次: [\s\S]*モデルを直す[\s\S]*人に聞いて、要件を直す/);
 
     await bind(invariant("own", file(SEAT, "nowhere"), SPEC));
-    assert.match((await cli("check")).out, /seat\.qnt に nowhere がありません/);
+    assert.match((await cli("check")).out, /seat\.qnt: nowhere がありません/);
     await bind(invariant("own", file(SEAT), SPEC));
-    assert.match((await cli("check")).out, /✗ 要件とモデルの対応[\s\S]*purpose に/);
+    assert.match((await cli("check")).out, /✗ 要件とモデルの対応[\s\S]*（purpose）には/);
     await bind(invariant("own", file(SEAT, "own_leaves")));
     assert.match((await cli("check")).out, /own: verified_by に、自分のファイル/);
   });
@@ -220,12 +218,9 @@ describe("quintael", { concurrency: 3 }, () => {
   action sit(who: str): bool = all { S::take(who), paid' = paid }
   action pay(who: str): bool = all { S::holder' = S::holder, S::result' = S::result, paid' = paid.union(Set(who)) }
   val onlySeated = paid.forall(p => S::holder == p)
+  action step = { nondet w = WHO.oneOf() any { sit(w), pay(w) } }
 }
 `.replace("S::holder' = S::holder, S::result' = S::result", "S::keep"),
-    );
-    await writeFile(
-      join(models, "till.yml"),
-      "operations:\n  sit: { who: WHO }\n  pay: { who: WHO }\n",
     );
     await writeFile(
       join(models, "seat.qnt"),
@@ -250,22 +245,34 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match(r.out, /✓ モデル seat/);
     assert.match(
       r.out,
-      /✗ モデル till\n\s+seated（onlySeated）が破れる手順:\n\s+1\. pay\([ab]\)\n/,
+      /✗ モデル till\n\s+seated（onlySeated）が破れる手順:\n\s+1\. pay\([ab]\) → paid: \{[ab]\}\n/,
     );
     assert.doesNotMatch(r.out, /テスト群 till/);
   });
 
   test("what the search never reached, or cannot search, is not taken for good", async () => {
-    const never = await project(
-      seat("holder == who", '  val third = holder == "c"\n'),
-      HOW.replace("someoneWaits", "third"),
+    const never = await project(seat("holder == who", '  val third = holder == "c"\n'), "third");
+    assert.match(
+      (await never.cli("check")).out,
+      /✗ モデル seat[\s\S]*take_a_seat（third）の場面が一度も起きません/,
     );
-    assert.match((await never.cli("check")).out, /✗ モデル seat[\s\S]*third が一度も起きません/);
     const picks = await project(
-      seat("holder == who", "  action any1 = { nondet w = PEOPLE.oneOf() take(w) }\n"),
-      HOW.replace("operations:", "operations:\n  any1: {}"),
+      seat("holder == who", "  action any1 = { nondet w = PEOPLE.oneOf() take(w) }\n", ", any1"),
     );
     assert.match((await picks.cli("check")).out, /any1 の中で値を選んでいます/);
+    // What `step` and `observed` may say is told, not guessed.
+    const { cli, models } = picks;
+    const told = async (from: string, to: string, by: RegExp) => {
+      await writeFile(join(models, "seat.qnt"), seat().replace(from, to));
+      assert.match((await cli("check")).out, by);
+    };
+    await told("leave(who) }", 'leave("a") }', /leave に渡すものは、nondet で/);
+    await told("leave(who) }", "holder' = who }", /値の選び方と操作だけを並べて/);
+    await told("nondet who = PEOPLE", 'nondet who = Set("a")', /名前を付けた集合から選んで/);
+    await told('["result"]', '["reslt"]', /_observed の reslt は、このモデルの変数に/);
+    await told('["result"]', '["result.x"]', /✗ モデル seat\n/);
+    await told('["result"]', "Set(result)", /_observed には、変数の名前を並べて/);
+    await told("action step", "action stop", /seat\.qnt に step が無く/);
   });
 
   test("a requirement changed alone stays an error until pinned; so does a test changed by hand", async () => {
@@ -279,12 +286,17 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("check", "seat")).out, /✓ モデル seat\n/);
     // Another way to search is for that once: too short a way never gets there, and the tests stay.
     const short = await cli("check", "--steps", "1");
-    assert.match(short.out, /✗ モデル seat\n\s+someoneWaits が一度も[\s\S]*✓ テスト群 seat/);
+    assert.match(
+      short.out,
+      /✗ モデル seat\n\s+take_a_seat（someoneWaits）の場面が一度も[\s\S]*✓ テスト群 seat/,
+    );
     assert.match(
       (await cli("check", "--seed", "random")).out,
       /^seed: \d+\n[\s\S]*✓ モデル seat\n/,
     );
     assert.match((await cli("check", "--samples", "0")).out, /--samples は 1 以上/);
+    // Nor are the tests old when only how far to search is told otherwise.
+    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 1000\n");
     assert.equal((await cli("check")).code, 0);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");

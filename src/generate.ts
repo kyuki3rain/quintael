@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Model } from "./config.ts";
+import type { Driven } from "./drive.ts";
 import { BROKEN, type Broken, breakings } from "./mutate.ts";
 import { each, inTemp, quint } from "./quint.ts";
 import {
@@ -21,7 +21,7 @@ export interface Suite {
   added: Trace[];
   /** How many ways of breaking the model were tried, leaving out what is no model at all. */
   tried: number;
-  /** Those no order of operations told apart: harmless, or not seen from outside. */
+  /** Those no order of operations told apart: harmless, not seen from outside, or too far away. */
   missed: string[];
 }
 
@@ -37,7 +37,7 @@ const TRIES = 40;
  * by side and gives an order of operations after which something else is seen. Tests there were
  * before stay when they still hold, and only what they do not tell apart gets new ones.
  */
-export const generate = (model: Model, seed: number, before: Trace[] = []): Promise<Suite> =>
+export const generate = (model: Driven, seed: number, before: Trace[] = []): Promise<Suite> =>
   inTemp(async (dir) => {
     const kept = await holding(model, before, join(dir, "quintael-kept"));
     const all = await breakings(model);
@@ -84,7 +84,7 @@ export const generate = (model: Model, seed: number, before: Trace[] = []): Prom
  * Tries the tests in their order, a few at a time, each on the broken models none before it told
  * apart: those that told one, and the models that are left.
  */
-async function sift(model: Model, all: Broken[], tests: Trace[], dir: string) {
+async function sift(model: Driven, all: Broken[], tests: Trace[], dir: string) {
   const chosen: Trace[] = [];
   let left = all;
   for (let i = 0; i < tests.length && left.length > 0; i += TESTS) {
@@ -103,7 +103,7 @@ async function sift(model: Model, all: Broken[], tests: Trace[], dir: string) {
 }
 
 /** The tests from before whose every step the model still agrees with. */
-async function holding(model: Model, before: Trace[], file: string): Promise<Trace[]> {
+async function holding(model: Driven, before: Trace[], file: string): Promise<Trace[]> {
   const known = before.filter((t) => fits(model, t));
   if (known.length === 0) return [];
   const ops = Object.entries(model.operations).map(([op, args]) => {
@@ -123,12 +123,12 @@ async function holding(model: Model, before: Trace[], file: string): Promise<Tra
 }
 
 /** What drives the model and a broken one side by side, under names of their own. */
-function pair(model: Model, b: Broken, n: string): { module: string; driver: string } {
+function pair(model: Driven, b: Broken, n: string): { module: string; driver: string } {
   const ops = Object.entries(model.operations).map(([op, args]) => {
     const p = params(Object.keys(args));
     return `  action ${op}${n}${p} = all { M::${op}${p}, B${n}::${op}${p} }`;
   });
-  const same = model.observe.map((path) => `M::${path} == B${n}::${BROKEN}${n}_${path}`);
+  const same = model.observed.map((v) => `M::${v} == B${n}::${BROKEN}${n}_${v}`);
   return {
     module: b.text.replaceAll(new RegExp(`\\b${BROKEN}(?=_|\\b)`, "g"), `${BROKEN}${n}`),
     driver: `  import ${BROKEN}${n} as B${n}
@@ -139,7 +139,7 @@ ${ops.join("\n")}
 }
 
 /** A difference, looked for as far as told first, then near first for a short way there. */
-async function search(model: Model, b: Broken, seed: number, file: string) {
+async function search(model: Driven, b: Broken, seed: number, file: string) {
   const { module, driver } = pair(model, b, "");
   await writeFile(
     `${file}.qnt`,
@@ -169,7 +169,7 @@ async function search(model: Model, b: Broken, seed: number, file: string) {
  * Which of the tests see that each model is broken: their numbers. With no tests, whether it is a
  * model that starts at all: undefined when not.
  */
-async function telling(model: Model, all: Broken[], traces: Trace[], dir: string) {
+async function telling(model: Driven, all: Broken[], traces: Trace[], dir: string) {
   const batches: Broken[][] = [];
   const size = Math.floor(TRIES / Math.max(1, traces.length));
   for (let i = 0; i < all.length; i += size) batches.push(all.slice(i, i + size));

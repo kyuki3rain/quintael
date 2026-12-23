@@ -23,7 +23,7 @@
 
 人が打っても AI に任せてもかまいません。AI には、スキル `quintael` が全体の手順と、人に聞く所を教えます。
 
-`check` は、何も直していなければ全部通ります。要件かモデルを直すと、**直したものだけがエラーになり**、`pin` と `generate` まで済むと消えます。途中でコミットしても消えません。穴を探すのは、変わったモデルだけです（AEL の pin と比べます）。`ael pin` を直接打って確認を飛ばしたものも見つけられるように、**CI では `quintael check --all` で全部を調べます**。`.yml` は pin に入らないので、変えたときも `--all` か、名前を付けて `quintael check stock` を流します。直すつもりのないものがエラーに出たら、うっかり変えています。
+`check` は、何も直していなければ全部通ります。要件かモデルを直すと、**直したものだけがエラーになり**、`pin` と `generate` まで済むと消えます。途中でコミットしても消えません。穴を探すのは、変わったモデルだけです（AEL の pin と比べます）。`ael pin` を直接打って確認を飛ばしたものも見つけられるように、**CI では `quintael check --all` で全部を調べます**。直すつもりのないものがエラーに出たら、うっかり変えています。
 
 ## コマンド
 
@@ -40,7 +40,7 @@
 
 `.quintael/bin/` はコミットしません。CI でも `quintael init` を先に流します。
 
-探し方は、`check` のフラグで一回だけ変えられます。モデルの設定もテスト群も変わりません。付けると、変わっていないモデルも調べます。
+探し方は、`check` のフラグで一回だけ変えられます。設定もテスト群も変わりません。付けると、変わっていないモデルも調べます。
 
 ```sh
 quintael check stock --steps 20 --samples 200000   # 長い手順を、たくさん
@@ -53,27 +53,30 @@ quintael check --seed random                       # 毎回違う手順を。使
 # .quintael/config.yml
 models: .quintael/models
 tests: .quintael/tests
+steps: 10            # check で探す、一つの手順の長さ
+samples: 20000       # check で試す手順の数
 seed: 1              # random にすると毎回変わり、使った種を出力とテスト群に残す
-test: npm test       # 省ける。check の最後に流す
+test: npm test       # check の最後に流す
 ```
 
-モデルは `<名前>.qnt` と `<名前>.yml` の組です。例は [examples](examples) にあります。
+どれも省けます。`steps`、`samples`、`seed` はフラグが優先です。
 
-- 隣のファイルを Quint の `import ... from "./名前"` で読み込めます。共通の定義だけのファイルに `.yml` は要りません。
-- 二つのモデルにまたがる約束は、両方を import する小さなモデルに書きます。このモデルの `.yml` には `observe` を書きません。約束だけを確かめ、テスト群は作りません。
+## モデル
 
-`.yml` には、`.qnt` だけでは分からない「外から何ができて、何が見えるか」を書きます。`operations` 以外は省けます。
+一つのモデルは `.qnt` 一つです。普通の Quint で書き、Quintael は次の名前を読みます。例は [examples](examples) にあります。
 
-```yaml
-# .quintael/models/stock.yml
-operations:                   # 外からできる操作。引数には、値を選ぶ集合（.qnt で定義）の名前
-  order: { u: USERS }
-  wait: {}                    # 引数なし
-observe: [last.result, free]  # 操作のあと外から見えるもの。テストで比べる
-reaches: [soldOut, tooLate]   # 探す中で一度は起きるはずの場面。起きなければエラー
-steps: 10                     # 一つの手順の長さ
-samples: 20000                # 試す手順の数
+```quint
+action init = ...
+// 外からできること。値を名前の付いた集合から選び、操作を並べる
+action step = { nondet u = USERS.oneOf() any { order(u), pay(u), wait } }
+// 要件の上で、使う人が知れること（省ける）
+val _observed = ["free", "last.result"]
 ```
+
+- `init` と `step` は Quint の標準の書き方です。操作の中では値を選ばず、`step` で選んで渡します。
+- `_observed` だけは Quintael が決めた名前です。モデルの変数か、その中の項目の名前を並べます。違いがそこに現れるまで続く手順をテストに選ぶので、内部だけのずれも見つけやすくなります。省くと全部の変数です。実装の都合では選びません。
+- 隣のファイルを `import ... from "./名前"` で読み込めます。`step` の無いファイルは、読み込まれるだけの部品として扱います。
+- 二つのモデルにまたがる約束は、両方を import する小さなモデルに書きます。状態を持つモデルを import したモデルは約束だけを確かめ、テスト群は作りません。
 
 ### 要件とモデルの対応
 
@@ -82,21 +85,25 @@ samples: 20000                # 試す手順の数
 ```python
 # .ael/stock.k
 impl.Bind(ref.requirement("hold_then_buy")) {
-    verified_by = [impl.file(".quintael/models/stock.qnt"), impl.file(".ael/stock.k")]
+    verified_by = [impl.file(".quintael/models/stock.qnt", "soldOut"), impl.file(".ael/stock.k")]
 }
 impl.Bind(ref.invariant("never_oversold")) {
     verified_by = [impl.file(".quintael/models/stock.qnt", "neverOversold"), impl.file(".ael/stock.k")]
 }
 ```
 
-- 性質（`Invariant`）には、モデルでの約束の名前を `purpose`（二つ目の引数）に書きます。
+- 二つ目の引数（`purpose`）に、モデルの中の名前を書きます。
+  - 性質（`Invariant`）には、**いつも成り立つ約束**の名前。破れる手順があればエラーです。
+  - 要件（`Requirement`）には、**一度は起きるはずの場面**の名前。一度も起きなければエラーです。省けます。二つ以上あれば `impl.file` を並べます。
 - **自分が書かれているファイルも挙げます。** AEL が pin するのは `verified_by` に挙げたファイルなので、こうすると要件の文が変わったことにも気づけます。
 - import される共通のファイルも、どこかに挙げます。
 - pin はファイル単位なので、要件のファイルはモデルごとに分けます（`.ael/stock.k` と `stock.qnt`）。
 
 ## テスト群
 
-同じモデル、設定、種、前のテスト群、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておくのがお勧めです。前のテストを残す動きは、前のテスト群があって初めて効きます。
+同じモデル、設定（`steps`、`samples`、`seed`）、前のテスト群、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておくのがお勧めです。前のテストを残す動きは、前のテスト群があって初めて効きます。
+
+テスト群には、`_observed` に無いものも含めて、モデルの変数が全部入ります。製品で何を比べるかは、テスト群を製品のテストに直すコード（つなぎ）が決めます。
 
 ## 言えることと、言えないこと
 

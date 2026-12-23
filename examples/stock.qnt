@@ -36,6 +36,9 @@ module stock {
   }
   action step = { nondet u = USERS.oneOf() any { order(u), pay(u), cancel(u), wait } }
 
+  // 要件の上で、使う人が知れること
+  val _observed = ["free", "last.result"]
+
   def count(s: Status): int = USERS.filter(u => orders.get(u) == s).size()
   // 在庫は消えも増えもしない
   val stockAddsUp = free + count(Held) + count(Paid) == STOCK
@@ -43,7 +46,7 @@ module stock {
   val neverOversold = count(Paid) <= STOCK and free >= 0
   // 購入できるのは、確保しているときだけ
   val payNeedsHold = (last.op == Pay and last.result == Ok) implies orders.get(last.user) == Paid
-  // 探した中で一度は起きるはずのこと
+  // 探した中で一度は起きるはずの場面
   val soldOut = last.result == SoldOut
   val tooLate = last.result == TooLate
 }

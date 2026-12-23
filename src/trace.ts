@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import type { Model } from "./config.ts";
+import type { Driven } from "./drive.ts";
 
 // The two variables Quint itself writes the operation of a step in, so tools that read its traces
 // can read these.
@@ -14,7 +14,7 @@ export interface Trace {
 }
 
 /** A step of any operation, each with a value picked for every argument. */
-export function anyOperation(model: Model, module: string): string {
+export function anyOperation(model: Driven, module: string): string {
   const all = Object.entries(model.operations).map(([op, args]) => {
     const picks = Object.entries(args).map(
       ([a, from]) => `nondet ${a} = ${module}::${from}.oneOf()\n`,
@@ -26,10 +26,10 @@ export function anyOperation(model: Model, module: string): string {
 export const params = (args: string[]) => (args.length ? `(${args.join(", ")})` : "");
 
 /**
- * A run of the model in the Informal Trace Format, with only what can be done and seen from
- * outside: the operation of each step, its arguments, and the variables told in `observe`.
+ * A run of the model in the Informal Trace Format: the operation of each step, its arguments, and
+ * the model's variables after it. Which of them a product shows is for what plays it there to say.
  */
-export async function readTrace(model: Model, file: string): Promise<Trace> {
+export async function readTrace(model: Driven, file: string): Promise<Trace> {
   const raw = JSON.parse(await readFile(file, "utf8")) as { states: State[] };
   const names = [...new Set(Object.values(model.operations).flatMap((a) => Object.keys(a)))].sort();
   return {
@@ -38,7 +38,7 @@ export async function readTrace(model: Model, file: string): Promise<Trace> {
       "format-description": "https://apalache-mc.org/docs/adr/015adr-trace.html",
       source: `${model.name}.qnt`,
     },
-    vars: [TAKEN, PICKS, ...model.observe],
+    vars: [TAKEN, PICKS, ...model.vars],
     states: raw.states.map((s, index) => {
       const taken = index === 0 ? "init" : String(s[TAKEN]);
       const own = Object.keys(model.operations[taken] ?? {});
@@ -49,36 +49,35 @@ export async function readTrace(model: Model, file: string): Promise<Trace> {
         [PICKS]: Object.fromEntries(
           names.map((n) => [n, own.includes(n) ? picks[n] : { tag: "None", value: UNIT }]),
         ),
-        ...Object.fromEntries(model.observe.map((path) => [path, at(s, path)])),
+        ...Object.fromEntries(model.vars.map((name) => [name, told(s, name)])),
       };
     }),
   };
 }
 const UNIT = { "#tup": [] };
 
-function at(state: State, path: string): unknown {
-  let v: unknown = state;
-  for (const key of path.split(".")) v = (v as State | undefined)?.[key];
-  if (v === undefined) throw new Error(`observe の ${path} がモデルの変数にありません`);
-  return v;
+/** The model's own variables go by their plain names in what Quint writes. */
+function told(state: State, name: string): unknown {
+  if (state[name] === undefined) throw new Error(`${name} が Quint の出した手順にありません`);
+  return state[name];
 }
 
-const argsOf = (model: Model, s: State): unknown[] =>
+const argsOf = (model: Driven, s: State): unknown[] =>
   Object.keys(model.operations[String(s[TAKEN])] ?? {}).map(
     (a) => ((s[PICKS] as State)[a] as { value: unknown }).value,
   );
 
 /** The trace's operations as Quint calls, to be played again. */
-export const calls = (model: Model, t: Trace, module: string, mark = ""): string[] =>
+export const calls = (model: Driven, t: Trace, module: string, mark = ""): string[] =>
   t.states.slice(1).map((s) => {
     const args = argsOf(model, s).map((v) => source(v, module));
     return `${s[TAKEN]}${mark}${params(args)}`;
   });
 
 /** The trace as a Quint run of the model alone, expecting to see what it says. */
-export function replay(model: Model, t: Trace, module: string): string {
+export function replay(model: Driven, t: Trace, module: string): string {
   const sees = t.states.map((s) => {
-    const each = model.observe.map((path) => `${module}::${path} == ${source(s[path], module)}`);
+    const each = model.vars.map((name) => `${module}::${name} == ${source(s[name], module)}`);
     return `.expect(${each.join(" and ")})`;
   });
   return `init${sees[0]}${calls(model, t, module)
@@ -86,9 +85,9 @@ export function replay(model: Model, t: Trace, module: string): string {
     .join("")}`;
 }
 
-/** Whether the trace speaks of the operations and the observations the model has now. */
-export const fits = (model: Model, t: Trace): boolean =>
-  JSON.stringify(t.vars) === JSON.stringify([TAKEN, PICKS, ...model.observe]) &&
+/** Whether the trace speaks of the operations and the variables the model has now. */
+export const fits = (model: Driven, t: Trace): boolean =>
+  JSON.stringify(t.vars) === JSON.stringify([TAKEN, PICKS, ...model.vars]) &&
   t.states.slice(1).every((s) => {
     const args = model.operations[String(s[TAKEN])];
     const picks = s[PICKS] as Record<string, { tag: string }>;
@@ -116,9 +115,9 @@ function source(v: unknown, module: string): string {
 const isUnit = (v: unknown) => JSON.stringify(v) === JSON.stringify(UNIT);
 
 /** For people: each operation, and what is seen after it. */
-export const describe = (model: Model, t: Trace): string[] =>
+export const describe = (model: Driven, t: Trace): string[] =>
   t.states.slice(1).map((s) => {
-    const seen = model.observe.map((path) => `${path}: ${show(s[path])}`);
+    const seen = model.vars.map((name) => `${name}: ${show(s[name])}`);
     return `${s[TAKEN]}(${argsOf(model, s).map(show).join(", ")})${seen.length > 0 ? ` → ${seen.join(", ")}` : ""}`;
   });
 

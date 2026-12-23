@@ -63,6 +63,7 @@ export interface Node {
   id: number;
   kind: string;
   name?: string;
+  qualifier?: string;
   opcode?: string;
   value?: unknown;
   args?: Node[];

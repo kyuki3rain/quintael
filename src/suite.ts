@@ -21,8 +21,15 @@ interface Record {
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-const madeFrom = (model: Model) =>
-  hash(JSON.stringify([GENERATOR, quintVersion, model])).slice(0, 16);
+// Not how far was searched: tests stay right when only that is told otherwise.
+const madeFrom = ({ name, text, imports }: Model) =>
+  hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports])).slice(0, 16);
+/**
+ * A model of other models is there for the promises across them; the tests are theirs. Told from the
+ * text, so that nothing has to be parsed to say that nothing changed.
+ */
+export const hasTests = (model: Model) =>
+  !Object.values(model.imports).some((text) => /^\s*var\s/m.test(text));
 const render = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 export const suiteDir = (config: Config, model: Model) =>

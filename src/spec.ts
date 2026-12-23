@@ -3,16 +3,20 @@ import { ael } from "./ael.ts";
 import type { Outcome } from "./check.ts";
 import type { Config, Model } from "./config.ts";
 
-/** A promise AEL has a model keep: the invariant, and the definition that stands for it there. */
-export interface Promised {
-  invariant: string;
+/**
+ * What AEL has a model show: the entry, and the definition that stands for it there. An invariant's
+ * always holds; a requirement's is a scene that comes about.
+ */
+export interface Shown {
+  id: string;
+  kind: "invariant" | "requirement";
   def: string;
 }
 
 export interface Spec {
   outcomes: Outcome[];
   /** By the model's name; undefined when AEL could not read the spec at all. */
-  promises: Map<string, Promised[]> | undefined;
+  shown: Map<string, Shown[]> | undefined;
   /** Models whose Quint files, and all they stand for, are as they were pinned. */
   settled: Set<string>;
 }
@@ -45,9 +49,10 @@ const unpinned = (d: Diagnostic) => /^drift\/|^pin\/needs-update$/.test(d.rule);
 
 /**
  * What AEL says, sorted by what to do about it, and whether each model stands for what AEL says it
- * does. AEL is where that is written: `verified_by` names the model's file, and for an invariant
- * `purpose` names the definition in it. It names the entry's own file in `.ael/` too: AEL pins what
- * is named there, so a changed text stays an error until it is pinned again, commits or not.
+ * does. AEL is where that is written: `verified_by` names the model's file, and `purpose` the
+ * definition in it, which a requirement may do without. It names the entry's own file in `.ael/`
+ * too: AEL pins what is named there, so a changed text stays an error until it is pinned again,
+ * commits or not.
  */
 export async function checkSpec(config: Config, models: Model[]): Promise<Spec> {
   const { root } = config;
@@ -72,7 +77,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
     },
   ];
   if (found === undefined || entities === undefined)
-    return { outcomes, promises: undefined, settled: new Set() };
+    return { outcomes, shown: undefined, settled: new Set() };
 
   const link = links(config, models, entities);
   outcomes.push({
@@ -82,7 +87,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
     detail: [...link.wrong, ...link.notes],
   });
   // AEL does not look at the pins while the spec itself is wrong: silence says nothing then.
-  if (wrong.length > 0) return { outcomes, promises: link.promises, settled: new Set() };
+  if (wrong.length > 0) return { outcomes, shown: link.shown, settled: new Set() };
   const pending = found.filter(unpinned).map((d) => /`([^`]+)`/.exec(d.message)?.[1] ?? d.message);
   // The text of a requirement alone: only a person or an AI can tell whether the model is still right.
   const files = [...new Set(pending)].sort().map((f) => {
@@ -115,7 +120,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
       !none && ![...own, ...from.map((e) => e.entity.loc.file)].some((f) => pending.includes(f))
     );
   });
-  return { outcomes, promises: link.promises, settled: new Set(settled.map((m) => m.name)) };
+  return { outcomes, shown: link.shown, settled: new Set(settled.map((m) => m.name)) };
 }
 
 const pathOf = (config: Config, file: string) => posix.join(config.models, file);
@@ -124,7 +129,7 @@ const filesOfModel = (config: Config, m: Model) =>
 const filesOf = (e: Entity) => (e.impl_binding?.verified_by ?? []).map((v) => v.path);
 
 function links(config: Config, models: Model[], entities: Entity[]) {
-  const promises = new Map<string, Promised[]>(models.map((m) => [m.name, []]));
+  const shown = new Map<string, Shown[]>(models.map((m) => [m.name, []]));
   const wrong: string[] = [];
   const alone: string[] = [];
   for (const e of entities) {
@@ -133,20 +138,20 @@ function links(config: Config, models: Model[], entities: Entity[]) {
     const modelled = filesOf(e).some((f) => f?.startsWith(`${config.models}/`));
     if (modelled && !filesOf(e).includes(file))
       wrong.push(`${id}: verified_by に、自分のファイル impl.file("${file}") も挙げてください`);
-    if (kind !== "invariant") continue;
+    if (kind !== "invariant" && kind !== "requirement") continue;
     let any = false;
     for (const v of e.impl_binding?.verified_by ?? []) {
       const model = models.find((m) => v.path === pathOf(config, `${m.name}.qnt`));
       if (!model) continue;
       any = true;
       const def = v.purpose?.trim() ?? "";
-      if (/^[A-Za-z_]\w*$/.test(def)) promises.get(model.name)?.push({ invariant: id, def });
-      else
+      if (/^[A-Za-z_]\w*$/.test(def)) shown.get(model.name)?.push({ id, kind, def });
+      else if (kind === "invariant" || def !== "")
         wrong.push(
-          `性質 ${id}: AEL の impl.file("${v.path}") の purpose に、モデルでの約束の名前だけを書いてください`,
+          `${id}: impl.file("${v.path}") の二つ目の引数（purpose）には、モデルでの${kind === "invariant" ? "約束" : "場面"}の名前だけを書いてください`,
         );
     }
-    if (!any) alone.push(id);
+    if (!any && kind === "invariant") alone.push(id);
   }
   // A file no entry names is pinned by none, and could change without anyone being told.
   const named = new Set(entities.flatMap(filesOf));
@@ -156,7 +161,7 @@ function links(config: Config, models: Model[], entities: Entity[]) {
     alone.length > 0
       ? [`モデルで確かめない性質: ${alone.join(", ")}（状態や順番が絡まないなら、このままでよい）`]
       : [];
-  return { promises, wrong, notes };
+  return { shown, wrong, notes };
 }
 
 /** What `ael pin` does, and nothing else. */

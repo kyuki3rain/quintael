@@ -5,11 +5,11 @@ import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkModel, checkProduct, nextStep, type Outcome } from "./check.ts";
 import { CONFIG, loadConfig, loadModels } from "./config.ts";
+import { drive } from "./drive.ts";
 import { generate } from "./generate.ts";
-import { vet } from "./holes.ts";
 import { init } from "./init.ts";
 import { checkSpec, pin } from "./spec.ts";
-import { readTraces, staleness, suiteDir, writeSuite } from "./suite.ts";
+import { hasTests, readTraces, staleness, suiteDir, writeSuite } from "./suite.ts";
 
 const USAGE = `quintael <command>
 
@@ -20,10 +20,10 @@ const USAGE = `quintael <command>
 
   --skills           スキルの場所（省くと .claude/skills）
   --renew-skills     手で直したスキルも、新しいもので上書きする
-  --all              変わっていないモデルも、もう一度調べる（CI や、.yml を変えたとき）
+  --all              変わっていないモデルも、もう一度調べる（CI 向け）
   --fresh            今のテストを気にせず、一から選び直す
-  --steps <数>       check で、一つの手順の長さをモデルの設定の代わりに使う
-  --samples <数>     check で、試す手順の数をモデルの設定の代わりに使う
+  --steps <数>       check で、一つの手順の長さを設定の代わりに使う
+  --samples <数>     check で、試す手順の数を設定の代わりに使う
   --seed <数>        設定の seed の代わりに使う。random なら毎回変え、使った種を出す
                      （check にこの三つのどれかを付けると、変わっていないモデルも調べる）`;
 
@@ -123,8 +123,8 @@ async function main(argv: string[]): Promise<number> {
       return 1;
     }
     for (const model of chosen) {
-      if (model.observe.length === 0) {
-        console.log(`${model.name}: observe が無いので、テスト群は作りません`);
+      if (!hasTests(model)) {
+        console.log(`${model.name}: observed が無いので、テスト群は作りません`);
         continue;
       }
       const dir = suiteDir(config, model);
@@ -132,9 +132,8 @@ async function main(argv: string[]): Promise<number> {
         console.log(`${model.name}: テスト群は今のモデルのものです`);
         continue;
       }
-      await vet(model);
       const before = values.fresh ? [] : await readTraces(dir);
-      const s = await generate(model, seed, before);
+      const s = await generate(await drive(model), seed, before);
       await writeSuite(dir, model, seed, s);
       const gone = before.length - s.kept.length;
       console.log(
@@ -158,14 +157,14 @@ async function main(argv: string[]): Promise<number> {
     tell(o);
     outcomes.push(o);
   };
-  const { outcomes: said, promises, settled } = await checkSpec(config, models);
+  const { outcomes: said, shown, settled } = await checkSpec(config, models);
   said.forEach(add);
   // What the models must hold is read from it, so without it there is nothing to go on with.
-  for (const model of promises ? chosen : [])
+  for (const model of shown ? chosen : [])
     for (const o of await checkModel(
       config,
       model,
-      promises?.get(model.name) ?? [],
+      shown?.get(model.name) ?? [],
       seed,
       !again && settled.has(model.name),
       effort,

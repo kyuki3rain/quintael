@@ -1,8 +1,9 @@
 import { spawn } from "node:child_process";
 import type { Config, Model } from "./config.ts";
-import { findHoles, vet } from "./holes.ts";
-import type { Promised } from "./spec.ts";
-import { staleness, suiteDir } from "./suite.ts";
+import { drive } from "./drive.ts";
+import { findHoles } from "./holes.ts";
+import type { Shown } from "./spec.ts";
+import { hasTests, staleness, suiteDir } from "./suite.ts";
 import { describe } from "./trace.ts";
 
 /** One thing `check` looked at. */
@@ -17,7 +18,7 @@ export interface Outcome {
 export async function checkModel(
   config: Config,
   model: Model,
-  promises: Promised[],
+  shown: Shown[],
   seed: number,
   settled: boolean,
   /** For this search only: the model, and so its tests, stay what they are. */
@@ -35,18 +36,27 @@ export async function checkModel(
       };
       return [looked, ...(await checkTests(config, model))];
     }
-    const defs = [...new Set(promises.map((p) => p.def))];
-    await vet(model, defs);
-    const { holes, never } = await findHoles({ ...model, ...effort }, defs, seed);
+    const driven = await drive(
+      { ...model, ...effort },
+      shown.map((s) => s.def),
+    );
+    const defs = (kind: Shown["kind"]) => [
+      ...new Set(shown.filter((s) => s.kind === kind).map((s) => s.def)),
+    ];
+    const label = (def: string) =>
+      `${shown
+        .filter((s) => s.def === def)
+        .map((s) => s.id)
+        .join(", ")}（${def}）`;
+    const { holes, never } = await findHoles(driven, defs("invariant"), defs("requirement"), seed);
     const detail = [
       ...holes.flatMap((h) => [
-        `${promises
-          .filter((p) => p.def === h.promise)
-          .map((p) => p.invariant)
-          .join(", ")}（${h.promise}）が破れる手順:`,
-        ...describe(model, h.trace).map((l, i) => `  ${i + 1}. ${l}`),
+        `${label(h.promise)}が破れる手順:`,
+        ...describe(driven, h.trace).map((l, i) => `  ${i + 1}. ${l}`),
       ]),
-      ...never.map((n) => `${n} が一度も起きませんでした。探し足りないか、モデルが違います`),
+      ...never.map(
+        (n) => `${label(n)}の場面が一度も起きませんでした。探し足りないか、モデルが違います`,
+      ),
     ];
     const looked: Outcome = { step: "model", what, ok: detail.length === 0, detail };
     return [looked, ...(await checkTests(config, model))];
@@ -63,7 +73,7 @@ export async function checkModel(
 }
 
 async function checkTests(config: Config, model: Model): Promise<Outcome[]> {
-  if (model.observe.length === 0) return [];
+  if (!hasTests(model)) return [];
   const old = await staleness(suiteDir(config, model), model);
   return [
     {
