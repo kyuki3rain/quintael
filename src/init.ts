@@ -9,13 +9,13 @@ import { readyQuint } from "./quint.ts";
 
 const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
-const START = `# Quintael の設定
+const START = `# Quintael の設定。max-steps、max-samples、seed、n-traces は quint run の同じ名前のオプション
 models: ${HOME}/models    # Quint のモデル（名前.qnt）
 testcases: ${HOME}/testcases  # generate が作るテスト群
-steps: 10                  # 一つの手順の長さ
-samples: 20000             # 試す手順の数
+max-steps: 10              # 一つの手順の長さ
+max-samples: 20000         # 試す手順の数
 seed: 1                    # 手順を探す乱数の種。random にすると毎回変わる
-traces: 100                # generate が作るテストの数（モデルごと）
+n-traces: 100              # generate が作るテストの数（モデルごと）
 # test: npm test           # check の最後に流すコマンド
 `;
 

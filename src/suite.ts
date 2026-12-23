@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { type Config, code, type Model } from "./config.ts";
+import { type Config, code, type Model, QUINT } from "./config.ts";
 import { quintVersion } from "./quint.ts";
 import { TAKEN, type Trace } from "./trace.ts";
 
@@ -11,17 +11,18 @@ const GENERATOR = 4;
 const RECORD = "suite.json";
 const TRACE = ".itf.json";
 
-const SETTINGS = ["steps", "samples", "traces"] as const;
-const settingsOf = ({ steps, samples, traces }: Model) => ({ steps, samples, traces });
+const settingsOf = (model: Model) => ({
+  [QUINT.steps]: model.steps,
+  [QUINT.samples]: model.samples,
+  [QUINT.traces]: model.traces,
+});
 
 /** What a model's tests were made from. */
 interface Record {
   model: string;
   seed: number;
   /** The settings that say which tests there are. Not `seed`: a flag may have told another. */
-  steps: number;
-  samples: number;
-  traces: number;
+  settings: { [option: string]: number };
   tests: { [file: string]: string };
 }
 
@@ -100,7 +101,7 @@ export async function writeSuite(dir: string, model: Model, seed: number, traces
   const record: Record = {
     model: madeFrom(model),
     seed,
-    ...settingsOf(model),
+    settings: settingsOf(model),
     tests: Object.fromEntries([...tests].map(([f, t]) => [f, hash(t)] as const).sort()),
   };
   await writeFile(join(dir, RECORD), render(record));
@@ -113,9 +114,9 @@ export async function staleness(dir: string, model: Model): Promise<string | und
   const record = await recordIn(dir);
   if (!record) return `${RECORD} を読めません`;
   if (record.model !== madeFrom(model)) return "テスト群が今のモデルより古いです";
-  const told = SETTINGS.filter((k) => record[k] !== model[k]);
+  const told = Object.entries(settingsOf(model)).filter(([k, v]) => record.settings?.[k] !== v);
   if (told.length > 0)
-    return `テスト群を作ったあとに設定が変わっています: ${told.map((k) => `${k} ${record[k]} → ${model[k]}`).join("、")}`;
+    return `テスト群を作ったあとに設定が変わっています: ${told.map(([k, v]) => `${k} ${record.settings?.[k]} → ${v}`).join("、")}`;
   const files = await filesIn(dir);
   const same =
     files.join() === Object.keys(record.tests).sort().join() &&

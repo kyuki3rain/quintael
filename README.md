@@ -90,7 +90,7 @@ Quintael を新しくしたら、もう一度 `init` を実行してください
 探し方は、`check` のフラグで一回だけ変えられます。設定もテスト群も変わりません。付けると、変わっていないモデルも調べます。
 
 ```sh
-quintael check stock --steps 20 --samples 200000   # 長い手順を、たくさん
+quintael check stock --max-steps 20 --max-samples 200000   # 長い手順を、たくさん
 quintael check --seed random                       # 毎回違う手順を。使った種を出すので、--seed <数> で再現できる
 ```
 
@@ -100,14 +100,14 @@ quintael check --seed random                       # 毎回違う手順を。使
 # .quintael/config.yml
 models: .quintael/models
 testcases: .quintael/testcases   # generate が作る、手順と期待する値の JSON
-steps: 10            # 一つの手順の長さ
-samples: 20000       # 試す手順の数
+max-steps: 10        # 一つの手順の長さ
+max-samples: 20000   # 試す手順の数
 seed: 1              # random にすると毎回変わり、使った種を出力とテスト群に残す
 test: npm test       # check の最後に流す
-traces: 100          # generate が作るテストの数（モデルごと）
+n-traces: 100        # generate が作るテストの数（モデルごと）
 ```
 
-どれも省けます。`steps`、`samples`、`seed` はフラグが優先です。
+`max-steps`、`max-samples`、`seed`、`n-traces` は、`quint run` の同じ名前のオプションです。どれも省けます。`max-steps`、`max-samples`、`seed` はフラグが優先です。
 
 ## モデル
 
@@ -149,13 +149,13 @@ impl.Bind(ref.invariant("never_oversold")) {
 
 ## テスト群
 
-中身は、モデルが許す操作の順番を Quint がランダムに選んだものです。同じモデル、設定（`steps`、`samples`、`seed`、`traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。モデルや、設定の `steps`、`samples`、`traces` を変えたあとの作り直し忘れは `check` がエラーにします。
+中身は、モデルが許す操作の順番を Quint がランダムに選んだものです。同じモデル、設定（`max-steps`、`max-samples`、`seed`、`n-traces`）、同じ版の Quintael からは、同じテスト群ができます。テスト群はコミットしておき、CI では作り直しません。モデルや、設定の `max-steps`、`max-samples`、`n-traces` を変えたあとの作り直し忘れは `check` がエラーにします。
 
 テスト群には、モデルの変数が全部入ります。製品で何を比べるかは、テスト群を製品のテストに直すコード（つなぎ）が決めます。
 
 ## 言えることと、言えないこと
 
-- テスト群は、モデルの動きの一部を試すもので、全部ではありません。心配なら `traces` や `steps` を増やします。
+- テスト群は、モデルの動きの一部を試すもので、全部ではありません。心配なら `n-traces` や `max-steps` を増やします。
 - 穴が見つからないことは、証明ではありません。決めた回数だけ手順を試した結果です。
 - モデルに書かなかったこと（時間の長さ、速さ、見た目など）は、テスト群では守れません。
 

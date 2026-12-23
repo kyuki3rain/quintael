@@ -29,7 +29,7 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const CONFIG = "steps: 5\nsamples: 2000\ntraces: 30\n";
+const CONFIG = "max-steps: 5\nmax-samples: 2000\nn-traces: 30\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -320,7 +320,7 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("check", "--all")).out, /✓ モデル seat\n/);
     assert.match((await cli("check", "seat")).out, /✓ モデル seat\n/);
     // Another way to search is for that once: too short a way never gets there, and the tests stay.
-    const short = await cli("check", "--steps", "1");
+    const short = await cli("check", "--max-steps", "1");
     assert.match(
       short.out,
       /✗ モデル seat\n\s+take_a_seat（someoneWaits）の場面が一度も[\s\S]*✓ テスト群 seat/,
@@ -329,15 +329,22 @@ describe("quintael", { concurrency: 3 }, () => {
       (await cli("check", "--seed", "random")).out,
       /^seed: \d+\n[\s\S]*✓ モデル seat\n/,
     );
-    assert.match((await cli("check", "--samples", "0")).out, /--samples は 1 以上/);
+    assert.match((await cli("check", "--max-samples", "0")).out, /--max-samples は 1 以上/);
     // Settings that would give other tests make those there old.
-    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 2000\ntraces: 20\n");
+    await writeFile(
+      join(root, ".quintael/config.yml"),
+      "max-steps: 4\nmax-samples: 2000\nn-traces: 20\n",
+    );
     assert.match(
       (await cli("check")).out,
-      /✗ テスト群 seat\n.*steps 5 → 4、traces 30 → 20（quintael generate）/,
+      /✗ テスト群 seat\n.*max-steps 5 → 4、n-traces 30 → 20（quintael generate）/,
     );
     assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);
+    const settings = await readFile(join(root, ".quintael/config.yml"), "utf8");
+    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\n");
+    assert.match((await cli("check")).out, /steps（今は max-steps）/);
+    await writeFile(join(root, ".quintael/config.yml"), settings);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
     assert.equal(changed.code, 1);

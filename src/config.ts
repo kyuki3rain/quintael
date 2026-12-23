@@ -39,6 +39,9 @@ export const code = (text: string) =>
     found.startsWith('"') ? found : found.replace(/[^\n]/g, " "),
   );
 
+/** The settings that are handed to Quint go by the names of its own options. */
+export const QUINT = { steps: "max-steps", samples: "max-samples", traces: "n-traces" } as const;
+
 const isMap = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -46,7 +49,10 @@ async function readMap(path: string, known: string[]): Promise<Record<string, un
   const y: unknown = parse(await readFile(path, "utf8")) ?? {};
   if (!isMap(y)) throw new Error(`${path}: 形が違います`);
   const odd = Object.keys(y).filter((k) => !known.includes(k));
-  if (odd.length > 0) throw new Error(`${path}: 知らない項目です: ${odd.join(", ")}`);
+  if (odd.length > 0) {
+    const now = odd.map((k) => (k in QUINT ? `${k}（今は ${QUINT[k as keyof typeof QUINT]}）` : k));
+    throw new Error(`${path}: 知らない項目です: ${now.join(", ")}`);
+  }
   return y;
 }
 
@@ -56,10 +62,8 @@ export async function loadConfig(root: string): Promise<Config> {
     "models",
     "testcases",
     "test",
-    "steps",
-    "samples",
+    ...Object.values(QUINT),
     "seed",
-    "traces",
   ]).catch((e) => {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     throw new Error(`${CONFIG} がありません（quintael init）`);
@@ -84,10 +88,10 @@ export async function loadConfig(root: string): Promise<Config> {
     models: text("models", `${HOME}/models`),
     testcases: text("testcases", `${HOME}/testcases`),
     ...(test === "" ? {} : { test }),
-    steps: count("steps", 10),
-    samples: count("samples", 20000),
+    steps: count(QUINT.steps, 10),
+    samples: count(QUINT.samples, 20000),
     seed: seed as number | "random",
-    traces: count("traces", 100),
+    traces: count(QUINT.traces, 100),
   };
 }
 
