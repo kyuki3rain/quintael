@@ -341,10 +341,6 @@ describe("quintael", { concurrency: 3 }, () => {
     );
     assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);
-    const settings = await readFile(join(root, ".quintael/config.yml"), "utf8");
-    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\n");
-    assert.match((await cli("check")).out, /steps（今は max-steps）/);
-    await writeFile(join(root, ".quintael/config.yml"), settings);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
     assert.equal(changed.code, 1);

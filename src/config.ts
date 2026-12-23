@@ -49,10 +49,7 @@ async function readMap(path: string, known: string[]): Promise<Record<string, un
   const y: unknown = parse(await readFile(path, "utf8")) ?? {};
   if (!isMap(y)) throw new Error(`${path}: 形が違います`);
   const odd = Object.keys(y).filter((k) => !known.includes(k));
-  if (odd.length > 0) {
-    const now = odd.map((k) => (k in QUINT ? `${k}（今は ${QUINT[k as keyof typeof QUINT]}）` : k));
-    throw new Error(`${path}: 知らない項目です: ${now.join(", ")}`);
-  }
+  if (odd.length > 0) throw new Error(`${path}: 知らない項目です: ${odd.join(", ")}`);
   return y;
 }
 
