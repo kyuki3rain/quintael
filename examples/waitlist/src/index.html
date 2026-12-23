@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>順番待ち</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d5d5d0, #444); --call: light-dark(#b3420a, #ff9d66); }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.6 system-ui, sans-serif; max-width: 60rem; margin: 0 auto; padding: 1.5rem 1rem; }
+  h1 { font-size: 1.5rem; margin: 0; }
+  h2 { font-size: 1rem; margin: 0 0 .5rem; }
+  form { display: flex; gap: .5rem; margin: 1rem 0 .25rem; }
+  input { flex: 1; min-width: 0; max-width: 20rem; }
+  input, button { font: inherit; padding: .4rem .8rem; border: 1px solid var(--line); border-radius: .4rem; }
+  button { cursor: pointer; }
+  #said { min-height: 1.6em; margin: 0 0 1rem; }
+  main { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: 1.5rem; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 0; border-top: 1px solid var(--line); }
+  .number { font-size: 1.5rem; font-weight: 700; min-width: 2ch; font-variant-numeric: tabular-nums; }
+  .name { flex: 1; overflow-wrap: anywhere; }
+  .actions { display: flex; gap: .5rem; margin-left: auto; }
+  .left { color: var(--call); font-variant-numeric: tabular-nums; }
+  .none { opacity: .7; }
+</style>
+<h1>順番待ち</h1>
+<form>
+  <input name="name" aria-label="お名前" placeholder="お名前" maxlength="20" required autocomplete="off">
+  <button>整理券を取る</button>
+</form>
+<p id="said" role="status"></p>
+<main>
+  <section><h2>お呼び出し中</h2><ul id="called"></ul></section>
+  <section><h2>お待ちの方</h2><ul id="waiting"></ul></section>
+  <section><h2 id="tables">お席</h2><ul id="seated"></ul></section>
+</main>
+<script type="module">
+  const $ = (id) => document.getElementById(id);
+  const SAID = {
+    join: { ok: "整理券をお取りしました", already: "すでに整理券をお持ちか、お席にいらっしゃいます" },
+    arrive: { ok: "お席へどうぞ", "no-ticket": "整理券は時間切れか、取り消し済みです" },
+    cancel: { ok: "整理券を取り消しました", "too-late": "すでにお席に着いています", "no-ticket": "整理券は時間切れか、取り消し済みです" },
+    leave: { ok: "ありがとうございました", "not-seated": "もうお席にいらっしゃいません" },
+  };
+  const BUTTONS = {
+    called: [["arrive", "来た"], ["cancel", "取り消す"]],
+    waiting: [["cancel", "取り消す"]],
+    seated: [["leave", "帰る"]],
+  };
+  // 時間切れの時刻は店の時計なので、この画面の時計とのずれを引いて残りを出す
+  let ahead = 0;
+  let shown = "";
+
+  function draw(state) {
+    ahead = state.now - Date.now();
+    const { now, ...rest } = state;
+    if (JSON.stringify(rest) === shown) return;
+    shown = JSON.stringify(rest);
+    $("tables").textContent = `お席（${state.seated.length} / ${state.tables}）`;
+    for (const [place, buttons] of Object.entries(BUTTONS)) {
+      $(place).replaceChildren(...state[place].map((ticket) => {
+        const li = document.createElement("li");
+        const part = (cls, text) => {
+          const span = document.createElement("span");
+          span.className = cls;
+          span.textContent = text;
+          li.append(span);
+          return span;
+        };
+        part("number", ticket.number);
+        part("name", ticket.name);
+        if (ticket.until) part("left", "").dataset.until = ticket.until;
+        const actions = document.createElement("div");
+        actions.className = "actions";
+        for (const [operation, label] of buttons) {
+          const button = document.createElement("button");
+          button.textContent = label;
+          button.setAttribute("aria-label", `${ticket.name}さん: ${label}`);
+          button.onclick = () => ask(operation, ticket.name);
+          actions.append(button);
+        }
+        li.append(actions);
+        return li;
+      }));
+      if (state[place].length === 0) {
+        const li = document.createElement("li");
+        li.className = "none";
+        li.textContent = "いません";
+        $(place).append(li);
+      }
+    }
+    tick();
+  }
+
+  function tick() {
+    for (const span of document.querySelectorAll("[data-until]")) {
+      const left = Math.max(0, Math.ceil((span.dataset.until - Date.now() - ahead) / 1000));
+      span.textContent = `あと ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`;
+    }
+  }
+
+  async function ask(operation, name) {
+    try {
+      const response = await fetch(`/api/${operation}`, { method: "POST", body: JSON.stringify({ name }) });
+      const { result, ...state } = await response.json();
+      $("said").textContent = SAID[operation][result] ? `${name}さん: ${SAID[operation][result]}` : "受け付けられませんでした";
+      if (state.waiting) draw(state);
+      return result === "ok";
+    } catch {
+      $("said").textContent = "受付につながりません";
+      return false;
+    }
+  }
+
+  async function refresh() {
+    try {
+      draw(await (await fetch("/api")).json());
+    } catch {
+      $("said").textContent = "受付につながりません";
+    }
+  }
+
+  document.querySelector("form").onsubmit = async (event) => {
+    event.preventDefault();
+    const input = event.target.elements.name;
+    if (await ask("join", input.value.trim())) input.value = "";
+  };
+  refresh();
+  setInterval(() => { tick(); refresh(); }, 1000);
+</script>
+</html>
