@@ -13,6 +13,8 @@ tests: ${HOME}/tests      # generate が作るテスト群
 steps: 10                  # check で探す、一つの手順の長さ
 samples: 20000             # check で試す手順の数
 seed: 1                    # 手順を探す乱数の種。random にすると毎回変わる
+# compare:                 # テストを選ぶとき、違いが出たかを見る変数。省いたモデルは全部
+#   stock: [free, last.result]
 # test: npm test           # check の最後に流すコマンド
 `;
 

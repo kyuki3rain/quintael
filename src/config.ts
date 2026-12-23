@@ -3,10 +3,7 @@ import { basename, dirname, join } from "node:path";
 import { parse } from "yaml";
 
 export const HOME = ".quintael";
-/** What a person sets. */
 export const CONFIG = `${HOME}/config.yml`;
-/** What whoever writes the models says of each, for `generate` alone. */
-export const COMPARE = `${HOME}/generate.yml`;
 
 export interface Config {
   root: string;
@@ -39,22 +36,28 @@ export interface Model {
 const isMap = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-async function readMap(path: string, known?: string[]): Promise<Record<string, unknown>> {
+async function readMap(path: string, known: string[]): Promise<Record<string, unknown>> {
   const y: unknown = parse(await readFile(path, "utf8")) ?? {};
   if (!isMap(y)) throw new Error(`${path}: 形が違います`);
-  const odd = Object.keys(y).filter((k) => known && !known.includes(k));
+  const odd = Object.keys(y).filter((k) => !known.includes(k));
   if (odd.length > 0) throw new Error(`${path}: 知らない項目です: ${odd.join(", ")}`);
   return y;
 }
 
 export async function loadConfig(root: string): Promise<Config> {
   const path = join(root, CONFIG);
-  const y = await readMap(path, ["models", "tests", "test", "steps", "samples", "seed"]).catch(
-    (e) => {
-      if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-      throw new Error(`${CONFIG} がありません（quintael init）`);
-    },
-  );
+  const y = await readMap(path, [
+    "models",
+    "tests",
+    "test",
+    "steps",
+    "samples",
+    "seed",
+    "compare",
+  ]).catch((e) => {
+    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
+    throw new Error(`${CONFIG} がありません（quintael init）`);
+  });
   const text = (key: string, or: string) => {
     const v = y[key] ?? or;
     if (typeof v !== "string") throw new Error(`${path}: ${key} は文字です`);
@@ -70,16 +73,12 @@ export async function loadConfig(root: string): Promise<Config> {
   if (seed !== "random" && !(Number.isSafeInteger(seed) && Number(seed) >= 0))
     throw new Error(`${path}: seed は 0 以上の整数か random です`);
   const test = text("test", "");
-  const compare = await readMap(join(root, COMPARE)).catch((e) => {
-    if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    return {};
-  });
+  const compare = y.compare ?? {};
   const paths = (v: unknown) =>
     Array.isArray(v) && v.length > 0 && v.every((p) => /^\w+(\.\w+)*$/.test(String(p)));
-  const wrong = Object.entries(compare).find(([, v]) => !paths(v))?.[0];
-  if (wrong)
+  if (!isMap(compare) || !Object.values(compare).every(paths))
     throw new Error(
-      `${COMPARE} の ${wrong} には、変数の名前を並べてください（${wrong}: [free, last.result]）`,
+      `${path}: compare には、モデルごとに変数の名前を並べてください（stock: [free, last.result]）`,
     );
   return {
     root,
@@ -116,7 +115,7 @@ export async function loadModels(config: Config): Promise<Model[]> {
   if (alone)
     throw new Error(`${config.models}/${alone} に step が無く、import しているモデルもありません`);
   const odd = Object.keys(config.compare).find((n) => !models.some((m) => m.name === n));
-  if (odd) throw new Error(`${COMPARE} の ${odd}: そのモデルがありません`);
+  if (odd) throw new Error(`${CONFIG} の compare: モデル ${odd} がありません`);
   return models;
 }
 

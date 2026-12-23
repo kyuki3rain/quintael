@@ -1,6 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { COMPARE, type Model } from "./config.ts";
+import { CONFIG, type Model } from "./config.ts";
 import { expressions, inTemp, type Node, type Parsed, parse, quint, reachable } from "./quint.ts";
 import type { Shown } from "./spec.ts";
 
@@ -60,7 +60,7 @@ async function comparedOf(model: Model, vars: string[]): Promise<string[]> {
   if (!model.compare) return vars;
   const fail = (path: string) => {
     throw new Error(
-      `${COMPARE} の ${model.name}: ${path} は、モデルの変数か、その中の項目ではありません`,
+      `${CONFIG} の compare: ${model.name} の ${path} は、モデルの変数か、その中の項目ではありません`,
     );
   };
   for (const p of model.compare) if (!vars.includes(p.split(".")[0] ?? "")) fail(p);

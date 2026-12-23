@@ -1,0 +1,3 @@
+# examples/stock.qnt の分。.quintael/config.yml に書く
+compare:
+  stock: [free, last.result]

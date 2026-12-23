@@ -28,7 +28,7 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const CONFIG = "steps: 5\nsamples: 2000\n";
+const CONFIG = "steps: 5\nsamples: 2000\ncompare: { seat: [result] }\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -75,7 +75,6 @@ async function project(model = seat(), scene?: string) {
   await mkdir(models);
   await writeFile(join(models, "seat.qnt"), model);
   await writeFile(join(root, ".quintael/config.yml"), CONFIG);
-  await writeFile(join(root, ".quintael/generate.yml"), "seat: [result]\n");
   await writeFile(join(root, ".ael/seat.k"), "one person");
   const bind = (...entries: object[]) =>
     writeFile(join(root, "bound.json"), JSON.stringify([takes(scene), ...entries]));
@@ -129,6 +128,7 @@ describe("quintael", { concurrency: 3 }, () => {
 
     const made = await cli("generate");
     assert.equal(made.code, 0, made.out);
+    assert.match(made.out, /\n {2}比べた変数: result\n/);
     for (const t of traces(tests)) await play(t, room());
     const wrong = await Promise.allSettled(traces(tests).map((t) => play(t, room(true))));
     assert.ok(wrong.some((r) => r.status === "rejected"));
@@ -302,25 +302,29 @@ describe("quintael", { concurrency: 3 }, () => {
     );
     assert.match((await cli("check", "--samples", "0")).out, /--samples は 1 以上/);
     // Nor are the tests old when only how far to search is told otherwise.
-    await writeFile(join(root, ".quintael/config.yml"), "steps: 4\nsamples: 1000\n");
+    await writeFile(
+      join(root, ".quintael/config.yml"),
+      "steps: 4\nsamples: 1000\ncompare: { seat: [result] }\n",
+    );
     assert.equal((await cli("check")).code, 0);
     // What to compare is no part of the spec: only the tests are to be made again.
-    const compare = (what: string) => writeFile(join(root, ".quintael/generate.yml"), what);
-    await compare("seat: [result, holder]");
+    const compare = (what: string) =>
+      writeFile(join(root, ".quintael/config.yml"), `compare: ${what}\n`);
+    await compare("{ seat: [result, holder] }");
     assert.match(
       (await cli("check")).out,
       /✓ pin\n[\s\S]*と設定より古い[\s\S]*次: quintael generate/,
     );
     for (const [what, by] of [
-      ["seat: [reslt]", /seat: reslt は、モデルの変数/],
-      ["seat: [result, holder.x]", /seat: holder\.x は、モデルの変数/],
-      ["sheet: [result]", /sheet: そのモデルがありません/],
-      ["seat: result", /seat には、変数の名前を/],
+      ["{ seat: [reslt] }", /seat の reslt は、モデルの変数/],
+      ["{ seat: [result, holder.x] }", /seat の holder\.x は、モデルの変数/],
+      ["{ sheet: [result] }", /モデル sheet がありません/],
+      ["[result]", /compare には、モデルごとに/],
     ] as const) {
       await compare(what);
       assert.match((await cli("check")).out, by);
     }
-    await compare("seat: [result]");
+    await compare("{ seat: [result] }");
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
     assert.equal(changed.code, 1);

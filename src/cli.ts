@@ -133,12 +133,14 @@ async function main(argv: string[]): Promise<number> {
         continue;
       }
       const before = values.fresh ? [] : await readTraces(dir);
-      const s = await generate(await drive(model), seed, before);
+      const driven = await drive(model);
+      const s = await generate(driven, seed, before);
       await writeSuite(dir, model, seed, s);
       const gone = before.length - s.kept.length;
       console.log(
         `${model.name}: テスト ${s.kept.length + s.added.length} 本（残した ${s.kept.length}、足した ${s.added.length}、外した ${gone}）。壊し方 ${s.tried} のうち ${s.tried - s.missed.length} を見つけます`,
       );
+      console.log(`  比べた変数: ${driven.compared.join(", ")}`);
       if (s.missed.length > 0)
         console.log(
           [
