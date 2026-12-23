@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, mkdir, mkdtemp, readdir, writeFile } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -35,6 +35,30 @@ test("the package, once installed, checks and pins the example", async () => {
   const { code, out } = await run("npx", ["quintael", "check"], root);
   assert.equal(code, 1, out);
   assert.match(out, /✓ pin\n[\s\S]*次: quintael generate を実行/);
+
+  // What the skills show to be copied is right as it stands.
+  const shown = async (skill: string, from: string) => {
+    const text = await readFile(join(root, `.claude/skills/${skill}/SKILL.md`), "utf8");
+    const block = [...text.matchAll(/^```\w+\n([\s\S]*?)^```$/gm)].find((m) =>
+      m[1]?.startsWith(from),
+    );
+    assert.ok(block?.[1], `${skill} に ${from} の見本がありません`);
+    return block[1];
+  };
+  await writeFile(join(root, ".ael/seat.k"), await shown("quintael-ael", "# .ael/seat.k"));
+  await writeFile(
+    join(root, ".quintael/models/seat.qnt"),
+    await shown("quintael-quint", "module seat"),
+  );
+  assert.match(
+    await told("npx", ["quintael", "pin"]),
+    /モデルで確かめない: short_name: [\s\S]*✓ モデル seat\n[\s\S]*記録しました:/,
+  );
+  assert.match(
+    await told("npx", ["quintael", "generate"]),
+    /seat: テスト[\s\S]*take_a_seat（someoneWaits）: [1-9]/,
+  );
+  assert.equal((await run("npx", ["quintael", "check"], root)).code, 0);
 
   // AEL will not have a second one inside the first; nothing of ours is left there either.
   const inside = join(root, "inside");
