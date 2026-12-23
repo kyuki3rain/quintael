@@ -90,7 +90,7 @@ Quintael を新しくしたら、もう一度 `init` を実行してください
 探し方は、`check` のフラグで一回だけ変えられます。設定もテスト群も変わりません。付けると、変わっていないモデルも調べます。
 
 ```sh
-quintael check stock --max-steps 20 --max-samples 200000   # 長い手順を、たくさん
+quintael check stock --max-steps 40 --max-samples 200000   # 長い手順を、たくさん
 quintael check --seed random                       # 毎回違う手順を。使った種を出すので、--seed <数> で再現できる
 ```
 
@@ -100,7 +100,7 @@ quintael check --seed random                       # 毎回違う手順を。使
 # .quintael/config.yml
 models: .quintael/models
 testcases: .quintael/testcases   # generate が作る、手順と期待する値の JSON
-max-steps: 10        # 一つの手順の長さ
+max-steps: 20        # 一つの手順の長さ
 max-samples: 20000   # 試す手順の数
 seed: 1              # random にすると毎回変わり、使った種を出力とテスト群に残す
 test: npm test       # check の最後に流す
