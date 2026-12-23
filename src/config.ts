@@ -85,7 +85,7 @@ export async function loadConfig(root: string): Promise<Config> {
     models: text("models", `${HOME}/models`),
     testcases: text("testcases", `${HOME}/testcases`),
     ...(test === "" ? {} : { test }),
-    steps: count(QUINT.steps, 10),
+    steps: count(QUINT.steps, 20),
     samples: count(QUINT.samples, 20000),
     seed: seed as number | "random",
     traces: count(QUINT.traces, 100),
