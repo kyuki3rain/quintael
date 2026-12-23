@@ -33,6 +33,15 @@ export interface Model {
   traces: number;
 }
 
+/** Quint without its comments, so that what is only written about is not taken for code. */
+export const code = (text: string) =>
+  text.replace(/"[^"]*"|\/\/[^\n]*|\/\*[\s\S]*?\*\//g, (found) =>
+    found.startsWith('"') ? found : found.replace(/[^\n]/g, " "),
+  );
+
+/** The settings that are handed to Quint go by the names of its own options. */
+export const QUINT = { steps: "max-steps", samples: "max-samples", traces: "n-traces" } as const;
+
 const isMap = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -50,10 +59,8 @@ export async function loadConfig(root: string): Promise<Config> {
     "models",
     "testcases",
     "test",
-    "steps",
-    "samples",
+    ...Object.values(QUINT),
     "seed",
-    "traces",
   ]).catch((e) => {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
     throw new Error(`${CONFIG} がありません（quintael init）`);
@@ -78,10 +85,10 @@ export async function loadConfig(root: string): Promise<Config> {
     models: text("models", `${HOME}/models`),
     testcases: text("testcases", `${HOME}/testcases`),
     ...(test === "" ? {} : { test }),
-    steps: count("steps", 10),
-    samples: count("samples", 20000),
+    steps: count(QUINT.steps, 10),
+    samples: count(QUINT.samples, 20000),
     seed: seed as number | "random",
-    traces: count("traces", 100),
+    traces: count(QUINT.traces, 100),
   };
 }
 
@@ -92,7 +99,7 @@ export async function loadModels(config: Config): Promise<Model[]> {
   const models: Model[] = [];
   for (const [i, f] of files.entries()) {
     const text = texts[i] ?? "";
-    if (!/^\s*action\s+step\b/m.test(text)) continue;
+    if (!/^\s*action\s+step\b/m.test(code(text))) continue;
     const name = f.slice(0, -".qnt".length);
     models.push({
       name,
@@ -113,7 +120,9 @@ export async function loadModels(config: Config): Promise<Model[]> {
 async function importsOf(path: string, text: string): Promise<Record<string, string>> {
   const found: Record<string, string> = {};
   const visit = async (of: string) => {
-    for (const [, from = ""] of of.matchAll(/^\s*(?:import|export)\b[^"\n]*\bfrom\s*"([^"]*)"/gm)) {
+    for (const [, from = ""] of code(of).matchAll(
+      /^\s*(?:import|export)\b[^"\n]*\bfrom\s*"([^"]*)"/gm,
+    )) {
       const file = `${/^\.\/(\w+)$/.exec(from)?.[1] ?? ""}.qnt`;
       if (file === ".qnt")
         throw new Error(`${path}: import できるのは、隣のファイル（"./名前"）です: ${from}`);

@@ -4,7 +4,7 @@ import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { checkModel, checkProduct, nextStep, type Outcome } from "./check.ts";
-import { CONFIG, loadConfig, loadModels } from "./config.ts";
+import { CONFIG, loadConfig, loadModels, QUINT } from "./config.ts";
 import { drive } from "./drive.ts";
 import { generate } from "./generate.ts";
 import { init } from "./init.ts";
@@ -13,7 +13,7 @@ import { hasTests, leftOver, removeSuite, suiteDir, writeSuite } from "./suite.t
 
 const USAGE = `quintael <command>
 
-  init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（あるものは書き換えない）
+  init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（手で直したものは書き換えない）
   check [モデル…] [--all]                   要件・モデル・テスト群・製品を確かめる（書き換えない）
   pin                                       要件・対応・モデルの穴が無ければ、今の内容で決まりと記録する（ael pin）
   generate [モデル…]                        モデルからテスト群を作る（前のものは置き換える）
@@ -21,8 +21,8 @@ const USAGE = `quintael <command>
   --skills           スキルの場所（省くと .claude/skills）
   --renew-skills     手で直したスキルも、新しいもので上書きする
   --all              変わっていないモデルも、もう一度調べる（CI 向け）
-  --steps <数>       check で、一つの手順の長さを設定の代わりに使う
-  --samples <数>     check で、試す手順の数を設定の代わりに使う
+  --max-steps <数>   check で、一つの手順の長さを設定の代わりに使う
+  --max-samples <数> check で、試す手順の数を設定の代わりに使う
   --seed <数>        設定の seed の代わりに使う。random なら毎回変え、使った種を出す
                      （check にこの三つのどれかを付けると、変わっていないモデルも調べる）`;
 
@@ -36,7 +36,7 @@ function rootOf(from: string): string {
 
 const KNOWS: Record<string, string[]> = {
   init: ["skills", "renew-skills"],
-  check: ["all", "steps", "samples", "seed"],
+  check: ["all", "max-steps", "max-samples", "seed"],
   pin: ["seed"],
   generate: ["seed"],
 };
@@ -50,8 +50,8 @@ async function main(argv: string[]): Promise<number> {
       skills: { type: "string" },
       "renew-skills": { type: "boolean" },
       all: { type: "boolean" },
-      steps: { type: "string" },
-      samples: { type: "string" },
+      "max-steps": { type: "string" },
+      "max-samples": { type: "string" },
       seed: { type: "string" },
       help: { type: "boolean", short: "h" },
     },
@@ -88,16 +88,17 @@ async function main(argv: string[]): Promise<number> {
         : Number(values.seed);
   const effort: { steps?: number; samples?: number } = {};
   for (const key of ["steps", "samples"] as const) {
-    const v = values[key];
+    const v = values[QUINT[key]];
     if (v === undefined) continue;
-    if (!/^[1-9]\d{0,8}$/.test(v)) throw new Error(`--${key} は 1 以上の整数です: ${v}`);
+    if (!/^[1-9]\d{0,8}$/.test(v)) throw new Error(`--${QUINT[key]} は 1 以上の整数です: ${v}`);
     effort[key] = Number(v);
   }
   // What was asked to be searched in another way is searched, changed or not.
   const again =
     values.all ||
     positionals.length > 0 ||
-    (command === "check" && [values.steps, values.samples, values.seed].some((v) => v));
+    (command === "check" &&
+      [values["max-steps"], values["max-samples"], values.seed].some((v) => v));
   const seed = told === "random" ? randomInt(2 ** 31) : told;
   if (told === "random") console.log(`seed: ${seed}`);
   const models = await loadModels(config);

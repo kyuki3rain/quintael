@@ -2,24 +2,31 @@ import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { Config, Model } from "./config.ts";
+import { type Config, code, type Model, QUINT } from "./config.ts";
 import { quintVersion } from "./quint.ts";
 import { TAKEN, type Trace } from "./trace.ts";
 
 // Raised when the same model would get other tests.
-const GENERATOR = 3;
+const GENERATOR = 4;
 const RECORD = "suite.json";
 const TRACE = ".itf.json";
+
+const settingsOf = (model: Model) => ({
+  [QUINT.steps]: model.steps,
+  [QUINT.samples]: model.samples,
+  [QUINT.traces]: model.traces,
+});
 
 /** What a model's tests were made from. */
 interface Record {
   model: string;
   seed: number;
+  /** The settings that say which tests there are. Not `seed`: a flag may have told another. */
+  settings: { [option: string]: number };
   tests: { [file: string]: string };
 }
 
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
-// Not how long or how many: tests stay right when only that is told otherwise.
 const madeFrom = ({ name, text, imports }: Model) =>
   hash(JSON.stringify([GENERATOR, quintVersion, name, text, imports])).slice(0, 16);
 /**
@@ -27,7 +34,7 @@ const madeFrom = ({ name, text, imports }: Model) =>
  * text, so that nothing has to be parsed to say that nothing changed.
  */
 export const hasTests = (model: Model) =>
-  !Object.values(model.imports).some((text) => /^\s*var\s/m.test(text));
+  !Object.values(model.imports).some((text) => /^\s*var\s/m.test(code(text)));
 const render = (v: unknown) => `${JSON.stringify(v, null, 2)}\n`;
 
 export const suiteDir = (config: Config, model: Model) =>
@@ -94,6 +101,7 @@ export async function writeSuite(dir: string, model: Model, seed: number, traces
   const record: Record = {
     model: madeFrom(model),
     seed,
+    settings: settingsOf(model),
     tests: Object.fromEntries([...tests].map(([f, t]) => [f, hash(t)] as const).sort()),
   };
   await writeFile(join(dir, RECORD), render(record));
@@ -106,6 +114,9 @@ export async function staleness(dir: string, model: Model): Promise<string | und
   const record = await recordIn(dir);
   if (!record) return `${RECORD} を読めません`;
   if (record.model !== madeFrom(model)) return "テスト群が今のモデルより古いです";
+  const told = Object.entries(settingsOf(model)).filter(([k, v]) => record.settings?.[k] !== v);
+  if (told.length > 0)
+    return `テスト群を作ったあとに設定が変わっています: ${told.map(([k, v]) => `${k} ${record.settings?.[k]} → ${v}`).join("、")}`;
   const files = await filesIn(dir);
   const same =
     files.join() === Object.keys(record.tests).sort().join() &&

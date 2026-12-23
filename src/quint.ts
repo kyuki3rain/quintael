@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { availableParallelism, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { code } from "./config.ts";
 
 const require = createRequire(import.meta.url);
 const manifest = require.resolve("@informalsystems/quint/package.json");
@@ -13,11 +14,11 @@ const { version, bin } = require(manifest) as {
 const QUINT = join(dirname(manifest), typeof bin === "string" ? bin : (bin.quint ?? ""));
 export const quintVersion = version;
 
-export function quint(args: string[]): Promise<{ code: number; out: string }> {
+export function quint(args: string[], node: string[] = []): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {
     execFile(
       process.execPath,
-      [QUINT, ...args],
+      [...node, QUINT, ...args],
       { maxBuffer: 1 << 28, env: { ...process.env, NO_COLOR: "1" } },
       (e, stdout, stderr) =>
         resolve({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, out: stdout + stderr }),
@@ -58,17 +59,24 @@ export async function inTemp<T>(
   }
 }
 
+// Beside this file, and with its extension: `.ts` here, `.js` once built.
+const GITHUB = import.meta.url.replace(/quint(\.\w+)$/, "github$1");
+
 /**
  * Runs Quint once, which has it get what it runs models with. Left to the first real use, runs side
- * by side would each get it, and break it for each other.
+ * by side would each get it, and break it for each other. It asks GitHub without a name, which is
+ * often refused where many share an address, as in CI: a `GITHUB_TOKEN` there is, is used for it.
  */
 export const readyQuint = () =>
   inTemp(
     async (dir) => {
-      const r = await quint(["run", join(dir, "ready.qnt"), "--max-samples", "1"]);
+      const r = await quint(
+        ["run", join(dir, "ready.qnt"), "--max-samples", "1"],
+        process.env.GITHUB_TOKEN ? ["--import", GITHUB] : [],
+      );
       if (r.code !== 0)
         throw new Error(
-          `Quint を動かせません。取りかけのものが残っているなら、~/.quint の rust-evaluator-* を消して、もう一度 init してください:\n${r.out.trim()}`,
+          `Quint を動かせません。取りかけのものが残っているなら、~/.quint の rust-evaluator-* を消して、もう一度 init してください。rate limit と出ていたら、環境変数 GITHUB_TOKEN を渡すか、時間をおいてください:\n${r.out.trim()}`,
         );
     },
     { "ready.qnt": "module ready { var x: int action init = x' = 0 action step = x' = x }\n" },
@@ -117,7 +125,7 @@ export const parse = (
       map: Record<string, [number, { index: number }, { index: number } | undefined]>;
     };
     const found = tree.modules.find((m) => m.name === module);
-    if (!found || (text.match(/^\s*module\s+\w+/gm) ?? []).length > 1)
+    if (!found || (code(text).match(/^\s*module\s+\w+/gm) ?? []).length > 1)
       throw new Error(`${module}.qnt にはモジュール ${module} を一つだけ書きます`);
     // Quint counts characters; a string here counts some of them, such as emoji, as two.
     const at = [0];

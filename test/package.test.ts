@@ -36,4 +36,12 @@ test("the package, once installed, checks and pins the example", async () => {
   const { code, out } = await run("npx", ["quintael", "check"], root);
   assert.equal(code, 1, out);
   assert.match(out, /✓ pin\n[\s\S]*次: quintael generate を実行/);
+
+  // AEL will not have a second one inside the first; nothing of ours is left there either.
+  const inside = join(root, "inside");
+  await mkdir(inside);
+  const refused = await run("npx", ["quintael", "init"], inside);
+  assert.equal(refused.code, 1, refused.out);
+  assert.match(refused.out, /何も置いていません[\s\S]*existing workspace/);
+  assert.deepEqual(await readdir(inside), []);
 });

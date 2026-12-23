@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, readdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { HOME } from "./config.ts";
 import { inTemp } from "./quint.ts";
@@ -54,6 +54,12 @@ export function ael(root: string, args: string[]) {
   const path = aelPath(root);
   if (!existsSync(path)) throw new Error("AEL が入っていません（quintael init）");
   return run(path, args, root);
+}
+
+/** Takes back what `installAel` put, and the directories if nothing else is in them. */
+export async function removeAel(root: string): Promise<void> {
+  await rm(aelPath(root));
+  for (const dir of [join(root, HOME, "bin"), join(root, HOME)]) await rmdir(dir).catch(() => {});
 }
 
 /** Puts the official build in place, once its checksum is the one known here. */

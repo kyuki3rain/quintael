@@ -32,3 +32,6 @@ jobs:
       - run: npm run lint
       - run: npm run build
       - run: npm test
+        env:
+          # For what Quint gets from GitHub: asked without it, the runner's shared address is often refused.
+          GITHUB_TOKEN: ${{ github.token }}
