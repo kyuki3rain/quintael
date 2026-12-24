@@ -91,7 +91,7 @@ impl.Bind(ref.invariant("taken_by_someone")) {
 
 ## Comparing it with AEL
 
-1. Give **another agent**, one that has not seen how the model was written, only the requirements in AEL and the model. Have it list:
+1. Give **another agent**, one that has not seen how the model was written, only the requirements in AEL and the model. Tell it that a file of requirements names itself in `verified_by` on purpose, so that changes to it are noticed. Have it list:
    - requirements that are not in the model
    - behavior that the model decides and the requirements do not mention
    - differences in meaning ("within" and "before", "anyone" and "only the owner"), each with concrete steps where the two part

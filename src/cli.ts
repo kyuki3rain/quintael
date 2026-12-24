@@ -172,6 +172,12 @@ async function main(argv: string[]): Promise<number> {
   return outcomes.every((o) => o.ok) ? 0 : 1;
 }
 
+// Whoever reads this may stop early, as `head` does. What was asked for is still done to the end.
+for (const out of [process.stdout, process.stderr])
+  out.on("error", (e: NodeJS.ErrnoException) => {
+    if (e.code !== "EPIPE") throw e;
+  });
+
 main(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;

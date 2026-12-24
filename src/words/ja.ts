@@ -92,6 +92,10 @@ export const ja: Words = {
   noImport: (path, file) => `${path}: import する ${file} がありません`,
 
   missing: (name) => `${name} がありません`,
+  wrongPlace: (id, def, invariant) =>
+    invariant
+      ? `${id} は AEL の Invariant ですが、${def} は observation です。${def} は Requirement の verified_by に挙げ、${id} には invariant を挙げてください`
+      : `${id} は AEL の Requirement ですが、${def} は invariant です。${def} は Invariant の verified_by に挙げ、${id} には observation を挙げてください`,
   badKind: (id, def, as) => `${id} が指す ${def} は、${as} ${def} = ... の形で書いてください`,
   picksInside: (name) =>
     `${name} の中で値を選んでいます。外から渡す引数にし、step で選んでください`,

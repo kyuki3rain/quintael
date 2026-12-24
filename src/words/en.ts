@@ -101,6 +101,10 @@ export const en = {
 
   // models
   missing: (name: string) => `${name} is missing`,
+  wrongPlace: (id: string, def: string, invariant: boolean) =>
+    invariant
+      ? `${id} is an Invariant in AEL, but ${def} is an observation. Name ${def} in the verified_by of a Requirement, and an invariant in that of ${id}`
+      : `${id} is a Requirement in AEL, but ${def} is an invariant. Name ${def} in the verified_by of an Invariant, and an observation in that of ${id}`,
   badKind: (id: string, def: string, as: string) =>
     `${id} names ${def}: write it as ${as} ${def} = ...`,
   picksInside: (name: string) =>
