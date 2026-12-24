@@ -1,5 +1,7 @@
 # Quintael
 
+[English](README.md) | 日本語
+
 やりたいことを、確かめられる要件と、どの言語の実装にも流せるテストに変える道具です。
 
 [AEL](https://ael.sh) に要件を、[Quint](https://quint-lang.org) に動きのモデルを書き、モデルから公開の形式 [ITF](https://apalache-mc.org/docs/adr/015adr-trace.html) のテストケースを作ります。書くのは AI（スキルが助けます）、確かめてテストを作るのはコマンドで、コマンドは AI を使いません。
@@ -10,7 +12,7 @@
 
 ```sh
 npm install -D github:kyuki3rain/quintael
-npx quintael init     # リポジトリの一番上で
+npx quintael init --language ja     # リポジトリの一番上で
 ```
 
 Quint は npm の依存として一緒に入ります。`init` は AEL を取り（チェックサムを確かめます）、Quint を一度動かして、Quint が要るものを自分で用意するのを済ませます。置いたスキルは Claude Code が読みます。ほかの AI で使うなら、`--skills <場所>` で置き場所を変えてください。あとは AI に「この要件を Quintael で固めて」と頼むか、下の流れを自分で進めます。
@@ -28,7 +30,7 @@ npx quintael pin        # この内容で決まり、と記録する
 npx quintael generate   # テストケースを作る
 ```
 
-要件からテストケース、動く製品までを通した見本は、[お店の順番待ち](examples/waitlist)にあります。
+要件からテストケース、動く製品までを通した見本は、[お店の順番待ち](examples/waitlist/README.ja.md)にあります。
 
 この先の説明では、`npx` を省いて書きます。
 
@@ -107,6 +109,8 @@ quintael check --seed random                       # 毎回違う手順を。使
 
 ```yaml
 # .quintael/config.yml
+language: ja         # 人が読むもの（コマンドの表示、AI の説明）の言語。省くと en
+ael-language: ja     # 要件（.ael/）に書く言語。省くと en
 models: .quintael/models
 testcases: .quintael/testcases   # generate が作る、手順と期待する値の JSON
 max-steps: 20        # 一つの手順の長さ（check が探す深さ）
@@ -117,7 +121,12 @@ n-traces: 1000       # generate が試しに作る手順の数（モデルごと
 keep: 30             # その中から、テストケースに残す数
 ```
 
-`max-steps`、`max-samples`、`seed`、`n-traces` は、`quint run` の同じ名前のオプションです。`test-steps` と `keep` は Quintael の設定です。画面を通して流すなど、一本に時間がかかるときは、`test-steps` を短くします。`max-steps` はそのままなので、`check` が穴を探す深さは変わりません。テストケースをそのまま製品に流すなら、初期値のままで構いません。一本ずつテストコードに書き起こすなら、書ける数まで減らしてください。モデルに挙げた場面（`observation`）を通るものから残ります。どれも省けます。`max-steps`、`max-samples`、`seed` はフラグが優先です。
+どれも省けます。省くと、言語は二つとも `en` です。`--max-steps`、`--max-samples`、`--seed` は設定より優先です。
+
+- **`language` と `ael-language`**: コマンドの表示は英語と日本語（`ja`）があります。`language` がほかの言語なら、コマンドは英語で出て、AI はその言語で話します。Quint のモデルは名前もコメントもいつも英語で、スキルも英語です。
+- **`max-steps`、`max-samples`、`seed`、`n-traces`**: `quint run` の同じ名前のオプションです。
+- **`test-steps`**: 画面を通して流すなど、一本に時間がかかるときに短くします。`check` が穴を探す深さは `max-steps` のままです。
+- **`keep`**: テストケースをそのまま製品に流すなら、初期値のままで構いません。一本ずつテストコードに書き起こすなら、書ける数まで減らしてください。モデルに挙げた場面（`observation`）を通るものから残ります。
 
 ## モデル
 
@@ -208,6 +217,8 @@ npm run build                                   # dist/ に作る
 ```
 
 ほかのリポジトリで試すときは、`npm run build` のあと `node <ここの場所>/dist/cli.js init` です。
+
+コマンドの文は [`src/words`](src/words) に、言語ごとに一つのファイルであります。英語が正です。言語を足すには、`en.ts` にあるものを全部書いたファイルを置き、`index.ts` に名前を足します。
 
 ## ライセンス
 

@@ -3,28 +3,28 @@
     "requirement.called_in_turn": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "requirement.free_the_table": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "requirement.give_up": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "requirement.no_show_passes_on": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
@@ -34,49 +34,49 @@
           "content_hash": "6068f393e24973bde9eee836cfe9b5ea6f2cf0463721865c6f2da55b7ed04c80"
         },
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "requirement.take_the_seat": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "invariant.in_order": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "invariant.never_overfull": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "invariant.no_idle_table": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "invariant.one_place_each": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     },
     "invariant.seat_needs_call": {
       "verifier_files": {
         ".quintael/models/waitlist.qnt": {
-          "content_hash": "53387c863fa2489548ef505e90d4e2ec9616863f98670ff9fff3998e52a8c801"
+          "content_hash": "6634f044475fae1e66c1cd9eb26b2ffb77136e8fe9ae0b2a321719f5d21c80cc"
         }
       }
     }

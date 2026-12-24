@@ -1,23 +1,23 @@
-// お店の順番待ち。要件は .ael/waitlist.k
+// A waiting list for a shop. The requirements are in .ael/waitlist.k
 module waitlist {
   type Place = Away | Waiting | Called | Seated
   type Op = Open | Join | Arrive | Cancel | Leave | Wait
   type Result = Quiet | Ok | Already | NotYet | NoTicket | TooLate | NotSeated
-  // 席は 2 つ。二人が席を占めても、列に二人残って順番を争える人数にする
+  // Two tables. Enough people that with both taken, two are still in line to compete for a turn
   pure val PEOPLE = Set("a", "b", "c", "d")
   pure val TABLES = 2
 
   var queue: List[str]
   var called: Set[str]
   var seated: Set[str]
-  // 呼ばれてから 2 分 30 秒たった人。期限は人ごとなので、一斉には切れない
+  // Called 2 and a half minutes ago. Each has their own deadline, so they do not all run out at once
   var halfway: Set[str]
-  // 最後の整理券が時間切れになった人
+  // People whose last ticket ran out of time
   var expired: Set[str]
-  // 最後に取った整理券の番号。0 はまだ無い
+  // Number of the last ticket each took; 0 for none yet
   var numbers: str -> int
   var issued: int
-  // calls は、この操作で呼ばれた人。had は、操作の前の本人の番号。wasCalled と wasSeated は、操作の前の様子
+  // calls: who was called by this operation. had: their own number before it. wasCalled, wasSeated: how things were before it
   var last: {
     op: Op, who: str, result: Result, calls: Set[str],
     had: int, wasCalled: Set[str], wasSeated: Set[str],
@@ -31,7 +31,7 @@ module waitlist {
   pure def members(l: List[str]): Set[str] = l.indices().map(i => l[i])
   pure def least(a: int, b: int): int = if (a < b) a else b
 
-  // 操作のあとの列、呼ばれている人、席の人から、空いた分だけ先頭を呼ぶ
+  // From the line, the called and the seated after an operation, call as many from the front as there are free tables
   action settle(o: Op, u: str, r: Result, q: List[str], c: Set[str], s: Set[str], h: Set[str]): bool = {
     val n = least(TABLES - c.size() - s.size(), q.length())
     val invited = members(q.slice(0, n))
@@ -82,7 +82,7 @@ module waitlist {
       settle(Leave, who, Ok, queue, called, seated.exclude(Set(who)), halfway), sameTickets,
     }
     else refuse(Leave, who, NotSeated)
-  // 2 分 30 秒たつ。二度目を迎えた人（ちょうど 5 分）は時間切れになり、次の人が呼ばれる
+  // 2 and a half minutes pass. For whom it is the second time (5 minutes exactly), time is up, and the next is called
   action wait = all {
     settle(Wait, "", Quiet, queue, called.exclude(halfway), seated, called),
     numbers' = numbers, issued' = issued, expired' = expired.union(halfway),
@@ -93,7 +93,7 @@ module waitlist {
     any { join(who), arrive(who), cancel(who), leave(who), wait }
   }
 
-  // いつも成り立つ約束
+  // What always holds
   invariant neverOverfull = called.size() + seated.size() <= TABLES
   invariant noIdleTable = queue.length() > 0 implies called.size() + seated.size() == TABLES
   invariant inOrder = called.union(seated).forall(x =>
@@ -105,7 +105,7 @@ module waitlist {
   }
   invariant seatNeedsCall = seated.exclude(last.wasSeated).subseteq(last.wasCalled)
 
-  // 一度は起きるはずの場面
+  // Scenes that must come about at least once
   observation alreadyInside = last.op == Join and last.result == Already
   observation lineUpAgain = last.op == Join and last.result == Ok and last.had > 0
   observation calledAtOnce = last.op == Join and last.calls.contains(last.who)
@@ -114,7 +114,7 @@ module waitlist {
   observation tooEarly = last.op == Arrive and last.result == NotYet
   observation afterTimeUp = last.op == Arrive and last.result == NoTicket and expired.contains(last.who)
   observation passedOn = last.op == Wait and last.calls != Set()
-  // 一人だけが時間切れになり、あとから呼ばれた人は残る
+  // Only one runs out of time, and those called later stay
   observation othersStay = last.op == Wait and last.calls != Set() and last.wasCalled.intersect(called) != Set()
   observation calledGivesUp = last.op == Cancel and last.result == Ok and last.wasCalled.contains(last.who)
   observation cannotGiveUp = last.op == Cancel and last.result == TooLate
