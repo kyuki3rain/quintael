@@ -5,7 +5,7 @@ description: 要件を AEL と Quint に書き、穴を探し、どの言語の�
 
 # Quintael
 
-決まった要件を、確かめられる形にする。要件に無いことを都合よく埋めず、決まっていなければ人に聞く。`.quintael/config.yml` が無ければ、先に `quintael init`。`quintael` が見つからなければ、どのコマンドも `npx quintael` で打つ。
+決まった要件を、確かめられる形にする。要件に無いことを都合よく埋めず、決まっていなければ人に聞く。もう動いている機能で、要件もモデルも無いものを変えるなら、先にスキル quintael-capture で今の動きを固める。`.quintael/config.yml` が無ければ、先に `quintael init`。`quintael` が見つからなければ、どのコマンドも `npx quintael` で打つ。
 
 1. **quintael-ael**: 要件を AEL に書く
 2. **quintael-quint**: 状態や順番が絡む要件を Quint に書き、AEL と照合する。絡むものが無ければ 1 で終わり
