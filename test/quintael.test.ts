@@ -232,6 +232,25 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("generate")).out, /テスト 1 本/);
   });
 
+  test("running out of memory is told as that, with what to make less of", async () => {
+    const { root, cli, files, pin } = await project();
+    await pin();
+    await writeFile(join(root, ".quintael/config.yml"), "max-steps: 50\nn-traces: 20000\n");
+    const before = process.env.NODE_OPTIONS;
+    process.env.NODE_OPTIONS = "--max-old-space-size=100";
+    const r = await cli("generate").finally(() => {
+      if (before === undefined) delete process.env.NODE_OPTIONS;
+      else process.env.NODE_OPTIONS = before;
+    });
+    assert.equal(r.code, 1);
+    assert.match(
+      r.out,
+      /メモリが足りません。n-traces（今は 20000）か、.*今は 50）を減らしてください\n$/,
+    );
+    assert.doesNotMatch(r.out, /GCs|FATAL/);
+    assert.deepEqual(await files().catch(() => []), []);
+  });
+
   test("a changed model gets tests of its own in place of the old ones", async () => {
     const { cli, models, tests, pin } = await project();
     await pin();
