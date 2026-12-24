@@ -28,8 +28,14 @@ export async function drive(model: Model, shown: Shown[] = []): Promise<Driven> 
   for (const name of ["init", "step", ...shown.map((s) => s.def)])
     if (!defs.has(name)) fail(say.missing(name));
   for (const { id, kind, def } of shown) {
-    const as = kind === "invariant" ? "invariant" : "observation";
-    if (defs.get(def)?.qualifier !== as) fail(say.badKind(id, def, as));
+    const [as, other] =
+      kind === "invariant"
+        ? (["invariant", "observation"] as const)
+        : (["observation", "invariant"] as const);
+    const is = defs.get(def)?.qualifier;
+    // One that is written well, only named in the wrong place, is not to be rewritten.
+    if (is === other) fail(say.wrongPlace(id, def, as === "invariant"));
+    if (is !== as) fail(say.badKind(id, def, as));
   }
   const all = (as: string) => [...defs].filter(([, d]) => d.qualifier === as).map(([name]) => name);
   const operations = operationsOf(parsed, defs, fail);

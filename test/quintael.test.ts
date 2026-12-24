@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
+import { once } from "node:events";
 import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -270,7 +272,7 @@ describe("quintael", { concurrency: 3 }, () => {
   });
 
   test("a broken promise is shown as the way there, by the invariant it stands for", async () => {
-    const { root, cli, bind } = await project(
+    const { root, cli, bind, models } = await project(
       seat(undefined, '  invariant own_leaves = result == NotYours implies holder != ""\n'),
     );
     // What the model says always holds is looked at whether or not AEL names it.
@@ -298,7 +300,18 @@ describe("quintael", { concurrency: 3 }, () => {
     await bind(invariant("own", file(SEAT, "nowhere"), SPEC));
     assert.match((await cli("check")).out, /seat\.qnt: nowhere がありません/);
     await bind(invariant("own", file(SEAT, "someoneWaits"), SPEC));
-    assert.match((await cli("check")).out, /own が指す someoneWaits は、invariant someoneWaits =/);
+    assert.match(
+      (await cli("check")).out,
+      /someoneWaits は Requirement の verified_by に挙げ、own には invariant/,
+    );
+    await bind({ ...takes("taken"), id: "scene" });
+    assert.match(
+      (await cli("check")).out,
+      /taken は Invariant の verified_by に挙げ、scene には obs/,
+    );
+    await writeFile(join(models, "seat.qnt"), seat("holder == who", "  val plain = true\n"));
+    await bind(invariant("own", file(SEAT, "plain"), SPEC));
+    assert.match((await cli("check")).out, /own が指す plain は、invariant plain = /);
     await bind(invariant("own", file(SEAT), SPEC));
     assert.match((await cli("check")).out, /✗ 要件とモデルの対応[\s\S]*（purpose）には/);
     // One entry naming the file it is in is enough for the others there; with none, it is asked for.
@@ -587,6 +600,27 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match(await readFile(config, "utf8"), /^language: ja .*\nael-language: en /m);
     assert.match((await cli("init")).out, /もう揃っています/);
     await pin();
+  });
+
+  test("what was asked for is done to the end, even if nobody reads what is said", async () => {
+    const { root, models, bind, pin } = await project();
+    await writeFile(join(models, "two.qnt"), seat().replace("module seat", "module two"));
+    await bind({
+      ...takes(),
+      id: "two",
+      verified_by: [file(".quintael/models/two.qnt", "someoneWaits"), SPEC],
+    });
+    await pin();
+    const child = spawn(process.execPath, [CLI, "generate"], { cwd: root });
+    child.stdout.destroy();
+    let wrong = "";
+    child.stderr.on("data", (d) => {
+      wrong += d;
+    });
+    const [code] = await once(child, "close");
+    assert.deepEqual([code, wrong], [0, ""]);
+    for (const model of ["seat", "two"])
+      assert.equal((await readdir(join(root, ".quintael/testcases", model))).length, 30);
   });
 
   test("init leaves what is there as it is", async () => {
