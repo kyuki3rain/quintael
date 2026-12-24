@@ -1,4 +1,6 @@
 # Quintael の設定。max-steps、max-samples、seed、n-traces は quint run の同じ名前のオプション
+language: ja
+ael-language: ja
 models: .quintael/models    # Quint のモデル（名前.qnt）
 testcases: .quintael/testcases  # generate が作るテストケース
 max-steps: 20              # 一つの手順の長さ

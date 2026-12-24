@@ -5,6 +5,7 @@ import { chmod, mkdir, readdir, readFile, rename, rm, rmdir, writeFile } from "n
 import { join } from "node:path";
 import { HOME } from "./config.ts";
 import { inTemp } from "./quint.ts";
+import { say } from "./words/index.ts";
 
 const VERSION = "0.3.0";
 const RELEASE = `https://github.com/0xff-ai/ael/releases/download/v${VERSION}`;
@@ -52,7 +53,7 @@ export function run(
 
 export function ael(root: string, args: string[]) {
   const path = aelPath(root);
-  if (!existsSync(path)) throw new Error("AEL が入っていません（quintael init）");
+  if (!existsSync(path)) throw new Error(say.noAel);
   return run(path, args, root);
 }
 
@@ -67,22 +68,21 @@ export async function installAel(root: string): Promise<boolean> {
   const path = aelPath(root);
   if (existsSync(path)) return false;
   const [file, sum] = BUILDS[`${process.platform}-${process.arch}`] ?? [];
-  if (!file || process.env.QUINTAEL_AEL !== undefined)
-    throw new Error(`AEL ${VERSION} を自分で入れて、環境変数 QUINTAEL_AEL で場所を教えてください`);
+  if (!file || process.env.QUINTAEL_AEL !== undefined) throw new Error(say.ownAel(VERSION));
   const response = await fetch(`${RELEASE}/${file}`);
-  if (!response.ok) throw new Error(`AEL を取れません: ${response.status} ${RELEASE}/${file}`);
+  if (!response.ok) throw new Error(say.noDownload(response.status, `${RELEASE}/${file}`));
   const body = Buffer.from(await response.arrayBuffer());
   const got = createHash("sha256").update(body).digest("hex");
-  if (got !== sum) throw new Error(`${file} のチェックサムが違うので、入れるのをやめました`);
+  if (got !== sum) throw new Error(say.badChecksum(file));
   await mkdir(join(root, HOME, "bin"), { recursive: true });
   await inTemp(async (dir) => {
     await writeFile(join(dir, file), body);
     const r = await run("tar", ["-xzf", file], dir);
-    if (r.code !== 0) throw new Error(`${file} を開けません:\n${r.out}`);
+    if (r.code !== 0) throw new Error(`${say.notOpened(file)}\n${r.out}`);
     const found = ["ael", `${file.replace(".tar.gz", "")}/ael`].find((f) =>
       existsSync(join(dir, f)),
     );
-    if (!found) throw new Error(`${file} に ael がありません`);
+    if (!found) throw new Error(say.noAelIn(file));
     await writeFile(`${path}.new`, await readFile(join(dir, found)));
   });
   await chmod(`${path}.new`, 0o755);

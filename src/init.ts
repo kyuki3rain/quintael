@@ -9,16 +9,23 @@ import { readyQuint } from "./quint.ts";
 
 const SKILLS = fileURLToPath(new URL("../skills", import.meta.url));
 
-const START = `# Quintael の設定。max-steps、max-samples、seed、n-traces は quint run の同じ名前のオプション
-models: ${HOME}/models    # Quint のモデル（名前.qnt）
-testcases: ${HOME}/testcases  # generate が作るテスト
-max-steps: 20              # 一つの手順の長さ（check が探す深さ）
-# test-steps: 10           # generate が作るテスト一本の長さ。省くと max-steps
-max-samples: 20000         # 試す手順の数
-seed: 1                    # 手順を探す乱数の種。random にすると毎回変わる
-n-traces: 1000             # generate が試しに作る手順の数（モデルごと）
-keep: 30                   # その中から、テストに残す数
-`;
+/** The settings as they start out, each with what it is for. */
+function start(language: string): string {
+  const { settings: of } = say;
+  const lines: [string, string][] = [
+    [`language: ${language}`, of.language],
+    ["ael-language: en", of.ael],
+    [`models: ${HOME}/models`, of.models],
+    [`testcases: ${HOME}/testcases`, of.testcases],
+    ["max-steps: 20", of.steps],
+    ["# test-steps: 10", of.testSteps],
+    ["max-samples: 20000", of.samples],
+    ["seed: 1", of.seed],
+    ["n-traces: 1000", of.traces],
+    ["keep: 30", of.keep],
+  ];
+  return [`# ${of.head}`, ...lines.map(([l, what]) => `${l.padEnd(32)}# ${what}`), ""].join("\n");
+}
 
 // AEL wants every source file to belong to a part, so a product not split yet is one.
 const WHOLE = `import ael
@@ -32,12 +39,26 @@ ael.Component("product") {
 impl.Bind(ref.component("product")) { owns = [impl.glob("**")] }
 `;
 
+import { say, speak } from "./words/index.ts";
+
 /** What `init` last put in each skill: one that is still that was not touched by hand. */
 const PLACED = `${HOME}/skills.json`;
 const hash = (text: string) => createHash("sha256").update(text).digest("hex");
 
 /** Sets a repository up. What was written by hand is left as it is, unless a skill is to be `renew`ed. */
-export async function init(root: string, skills: string, renew: boolean): Promise<string[]> {
+export async function init(
+  root: string,
+  skills: string,
+  renew: boolean,
+  told?: string,
+): Promise<string[]> {
+  // What is set already is what counts: a flag is for the first time.
+  const set = (await loadConfig(root).catch(() => undefined))?.language;
+  const language = told ?? set ?? "en";
+  if (!/^[A-Za-z][\w-]*$/.test(language)) throw new Error(say.badLanguage(language));
+  if (set !== undefined && told !== undefined && told !== set)
+    throw new Error(say.languageSet(CONFIG, set));
+  speak(language);
   const said: string[] = [];
   const read = (path: string) => readFile(join(root, path), "utf8").catch(() => undefined);
   const put = async (path: string, text: string) => {
@@ -45,29 +66,29 @@ export async function init(root: string, skills: string, renew: boolean): Promis
     if (now === text) return;
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
-    said.push(`${now === undefined ? "作成" : "更新"}: ${path}`);
+    said.push(now === undefined ? say.created(path) : say.updated(path));
   };
 
   // AEL first: where it will not be set up, nothing else is left behind either.
   const installed = await installAel(root);
-  if (installed) said.push("導入: AEL");
+  if (installed) said.push(say.installed);
   if (!existsSync(join(root, ".ael"))) {
     const r = await ael(root, ["init"]);
     if (r.code !== 0) {
       if (installed) await removeAel(root);
-      throw new Error(`ここには導入できません。何も置いていません。AEL の答え:\n${r.out.trim()}`);
+      throw new Error(`${say.notHere}\n${r.out.trim()}`);
     }
-    said.push("作成: .ael/");
+    said.push(say.created(".ael/"));
   }
   if (!(await readdir(join(root, ".ael"))).some((f) => f.endsWith(".k")))
     await put(".ael/system.k", WHOLE);
-  if (!existsSync(join(root, CONFIG))) await put(CONFIG, START);
+  if (!existsSync(join(root, CONFIG))) await put(CONFIG, start(language));
   // Git keeps no empty directory, so one is made again in a clone. A config that cannot be read is
   // for `check` to tell.
   const models = (await loadConfig(root).catch(() => undefined))?.models;
   if (models !== undefined && !existsSync(join(root, models))) {
     await mkdir(join(root, models), { recursive: true });
-    said.push(`作成: ${models}/`);
+    said.push(say.created(`${models}/`));
   }
   if ((await read(`${HOME}/.gitignore`)) === undefined) await put(`${HOME}/.gitignore`, "bin/\n");
 
@@ -78,7 +99,7 @@ export async function init(root: string, skills: string, renew: boolean): Promis
     const text = await readFile(join(SKILLS, name, "SKILL.md"), "utf8");
     const now = await read(path);
     if (now !== undefined && now !== text && !renew && hash(now) !== before[path]) {
-      said.push(`そのまま: ${path}（手で直したもののようです。新しくするなら --renew-skills）`);
+      said.push(say.left(path));
       continue;
     }
     await put(path, text);

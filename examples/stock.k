@@ -1,30 +1,30 @@
-# examples/stock.qnt の要件。.ael/stock.k に置く
+# The requirements of examples/stock.qnt. Goes in .ael/stock.k
 import ael
 import ael.impl
 import ael.ref
 
 ael.Requirement("hold_then_buy") {
-    title = "確保してから購入"
-    statement = "利用者は、残りがあれば商品を 15 分間確保でき、確保している間だけ購入できる。"
+    title = "Hold, then buy"
+    statement = "A user can hold an item for 15 minutes while any are left, and can buy it only while holding it."
 }
 ael.Invariant("stock_adds_up") {
-    title = "在庫の数が合う"
-    statement = "残りと、確保中と、購入済みの数を足すと、いつも在庫の数になる。"
+    title = "Stock adds up"
+    statement = "Items left, held and bought always add up to the number in stock."
     scope = [ref.component("shop")]
 }
 ael.Invariant("never_oversold") {
-    title = "売りすぎない"
-    statement = "購入済みの数は、在庫の数を超えない。"
+    title = "Never oversold"
+    statement = "No more items are bought than there were in stock."
     scope = [ref.component("shop")]
 }
 ael.Invariant("pay_needs_hold") {
-    title = "購入は確保した人だけ"
-    statement = "購入が成功するのは、その人が確保しているときだけである。"
+    title = "Only holders buy"
+    statement = "A purchase succeeds only while that user is holding the item."
     scope = [ref.component("shop")]
 }
 ael.Component("shop") {
-    title = "売り場"
-    statement = "在庫の確保、購入、取り消しを受け付ける。"
+    title = "Shop"
+    statement = "The shop lets users hold, buy and cancel items."
     satisfies = [ref.requirement("hold_then_buy")]
     preserves = [ref.invariant("stock_adds_up"), ref.invariant("never_oversold"), ref.invariant("pay_needs_hold")]
 }

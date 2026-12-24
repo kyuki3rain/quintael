@@ -1,33 +1,37 @@
-# 見本: お店の順番待ち
+# Example: a waiting list for a shop
 
-整理券を取り、席が空くと番号順に呼ばれ、5 分たつ前に来れば席に着ける、小さな Web アプリです。Quintael で要件を固め、モデルから作ったテストケースを製品に流す所までを通しています。
+English | [日本語](README.ja.md)
+
+A small web app: take a numbered ticket, be called in order when a table is free, and sit down if you come within 5 minutes. It goes the whole way with Quintael, from settling the requirements to playing the test cases made from the model on the product.
+
+The app and its requirements are in Japanese (`language` and `ael-language` are `ja` in the [settings](.quintael/config.yml)). The model is in English.
 
 ```sh
-npm start        # http://localhost:3000（席の数は TABLES、ポートは PORT で変えられる）
-npm test         # テストケースと、時間のテスト
+npm start        # http://localhost:3000 (TABLES sets the number of tables, PORT the port)
+npm test         # the test cases, and tests about time
 ```
 
-依存はありません。状態はメモリにだけあり、止めると消えます。名前だけで人を見分けるので、そのまま実際の店で使うものではありません。
+It has no dependencies. State is kept in memory only, and is gone when it stops. People are told apart by name alone, so it is not for use in a real shop as it is.
 
-| 何 | どこ |
+| What | Where |
 |---|---|
-| 要件 | [`.ael/waitlist.k`](.ael/waitlist.k) |
-| モデル | [`.quintael/models/waitlist.qnt`](.quintael/models/waitlist.qnt) |
-| テストケース（`generate` が作る） | `.quintael/testcases/waitlist/` |
-| つなぎ（テストケースを HTTP から流す） | [`test/suite.test.mjs`](test/suite.test.mjs) |
-| 製品 | [`src/waitlist.mjs`](src/waitlist.mjs)（決まり）、[`src/server.mjs`](src/server.mjs)、[`src/index.html`](src/index.html) |
+| Requirements | [`.ael/waitlist.k`](.ael/waitlist.k) |
+| Model | [`.quintael/models/waitlist.qnt`](.quintael/models/waitlist.qnt) |
+| Test cases (made by `generate`) | `.quintael/testcases/waitlist/` |
+| Adapter (plays the test cases over HTTP) | [`test/suite.test.mjs`](test/suite.test.mjs) |
+| Product | [`src/waitlist.mjs`](src/waitlist.mjs) (the rules), [`src/server.mjs`](src/server.mjs), [`src/index.html`](src/index.html) |
 
-Quintael で確かめるには、リポジトリの一番上で `npm install` を済ませてから、ここで次を実行します。
+To check it with Quintael, run `npm install` at the top of the repository, then these here:
 
 ```sh
 node ../../dist/cli.js init --skills ../../skills
 node ../../dist/cli.js check --all
 ```
 
-## 作っていて分かったこと
+## What we learned from making it
 
-- **時間の刻み方で、見える間違いが変わる。** はじめは `wait` を「5 分たつ」にしていて、呼ばれた全員が一斉に時間切れになっていました。要件の 5 分は人ごとです。要件とモデルを別の AI に照合させて見つかり、2 分 30 秒刻みに直しました。
-- **数より選び方。** はじめはランダムな手順 100 本で、約 18 万行ありました。それでも「あとから並んだ人を先に呼ぶ」ように壊した製品を見逃すことがありました。製品をわざと壊して比べ、Quintael を、長めの手順をたくさん試して違う場面を通るものだけ残すように変えました。今は 30 本です。
-- **つなぎが間違いを隠すことがある。** つなぎは操作のたびに店の様子を見るので、時間切れの片付けを忘れた操作があっても、テストケースでは見つかりません。これは時間のテストで補いました。
-- **モデルに入らないことは、別のテストで守る。** ちょうど 5 分の境目と、誰も触らない間に続けて時間切れになるときの数え方は、[`test/time.test.mjs`](test/time.test.mjs) で確かめています。
-- **モデルにしていないこと。** 画面の見た目と文言、名前の長さの制限、本人かどうかの確認。
+- **How you divide time decides which mistakes you can see.** At first `wait` meant "5 minutes pass", so everyone who had been called ran out of time at once. In the requirements, each person has 5 minutes of their own. Another AI found this by comparing the requirements with the model, and `wait` became 2 and a half minutes.
+- **Which tests matters more than how many.** At first there were 100 random runs, some 180,000 lines. Even so, they sometimes missed a product broken to call later arrivals first. After comparing on products broken on purpose, Quintael now tries many longer runs and keeps those that differ. There are 30 now.
+- **An adapter can hide mistakes.** This one looks at the shop after every operation, so the test cases do not notice an operation that forgets to clear out those whose time is up. The tests about time make up for that.
+- **What does not go into the model needs other tests.** [`test/time.test.mjs`](test/time.test.mjs) checks the edge at exactly 5 minutes, and how time is counted when people run out one after another while nobody touches the app.
+- **Not in the model:** looks and wording of the page, the limit on the length of names, and whether people are who they say.

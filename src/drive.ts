@@ -1,6 +1,7 @@
 import type { Model } from "./config.ts";
 import { expressions, type Node, type Parsed, parse, reachable } from "./quint.ts";
 import type { Shown } from "./spec.ts";
+import { say } from "./words/index.ts";
 
 /** A model with its variables and what its `step` says of it, read from its syntax. */
 export interface Driven extends Model {
@@ -25,19 +26,17 @@ export async function drive(model: Model, shown: Shown[] = []): Promise<Driven> 
     throw new Error(`${model.name}.qnt: ${what}`);
   };
   for (const name of ["init", "step", ...shown.map((s) => s.def)])
-    if (!defs.has(name)) fail(`${name} がありません`);
+    if (!defs.has(name)) fail(say.missing(name));
   for (const { id, kind, def } of shown) {
     const as = kind === "invariant" ? "invariant" : "observation";
-    if (defs.get(def)?.qualifier !== as)
-      fail(`${id} が指す ${def} は、${as} ${def} = ... の形で書いてください`);
+    if (defs.get(def)?.qualifier !== as) fail(say.badKind(id, def, as));
   }
   const all = (as: string) => [...defs].filter(([, d]) => d.qualifier === as).map(([name]) => name);
   const operations = operationsOf(parsed, defs, fail);
   const vars = parsed.declarations.filter((d) => d.kind === "var").map((d) => d.name ?? "");
   for (const d of reachable(parsed, ["init", ...Object.keys(operations)]))
     for (const e of expressions(d.expr))
-      if (e.opcode === "oneOf")
-        fail(`${d.name} の中で値を選んでいます。外から渡す引数にし、step で選んでください`);
+      if (e.opcode === "oneOf") fail(say.picksInside(d.name ?? ""));
   return {
     ...model,
     operations,
@@ -59,9 +58,7 @@ function operationsOf(parsed: Parsed, defs: Map<string, Node>, fail: Fail) {
     if (n.kind === "let" && pick?.qualifier === "nondet") {
       const from = pick.expr?.opcode === "oneOf" ? pick.expr.args?.[0] : undefined;
       if (from?.kind !== "name" || !defs.has(from.name ?? ""))
-        fail(
-          `step の ${pick.name} は、このファイルで名前を付けた集合から選んでください（nondet ${pick.name} = 集合.oneOf()）`,
-        );
+        fail(say.unnamedSet(pick.name ?? ""));
       visit(n.expr, new Map([...picked, [pick.name ?? "", from.name ?? ""]]));
       return;
     }
@@ -71,16 +68,14 @@ function operationsOf(parsed: Parsed, defs: Map<string, Node>, fail: Fail) {
     }
     const op = (n.kind === "name" ? n.name : n.kind === "app" ? n.opcode : undefined) ?? "";
     const def = defs.get(op);
-    if (def?.qualifier !== "action")
-      fail(`step には、値の選び方と操作だけを並べてください: ${slice(n)}`);
-    if (RESERVED.includes(op)) fail(`操作の名前に使えません: ${op}`);
+    if (def?.qualifier !== "action") fail(say.onlyOperations(slice(n)));
+    if (RESERVED.includes(op)) fail(say.reserved(op));
     const names = def.expr?.kind === "lambda" ? (def.expr.params ?? []).map((p) => p.name) : [];
     const given = (n.args ?? []).map((a) => (a.kind === "name" ? (a.name ?? "") : ""));
     if (given.some((g) => !picked.has(g)) || new Set(given).size < given.length)
-      fail(`step で ${op} に渡すものは、nondet で一つずつ選んだ値にしてください: ${slice(n)}`);
+      fail(say.badArguments(op, slice(n)));
     const args = Object.fromEntries(names.map((a, i) => [a, picked.get(given[i] ?? "") ?? ""]));
-    if (op in found && JSON.stringify(found[op]) !== JSON.stringify(args))
-      fail(`step の ${op} が、二通りの集合から選んでいます`);
+    if (op in found && JSON.stringify(found[op]) !== JSON.stringify(args)) fail(say.twoSets(op));
     found[op] = args;
   };
   visit(defs.get("step")?.expr, new Map());

@@ -23,14 +23,17 @@ test("the package, once installed, checks and pins the example", async () => {
   await told("git", ["init", "-q"]);
   await told("npm", ["install", "--no-audit", "--no-fund", "-D", `./${pack}`]);
 
-  assert.match(await told("npx", ["quintael", "init"]), /導入: AEL[\s\S]*作成: \.ael\/system\.k/);
+  assert.match(
+    await told("npx", ["quintael", "init"]),
+    /Installed: AEL[\s\S]*Created: \.ael\/system\.k/,
+  );
   const examples = join(HERE, "examples");
   await cp(join(examples, "stock.qnt"), join(root, ".quintael/models/stock.qnt"));
   await cp(join(examples, "stock.k"), join(root, ".ael/stock.k"));
 
   assert.match(
     await told("npx", ["quintael", "pin"]),
-    /✓ 要件（AEL）\n✓ 要件とモデルの対応\n[\s\S]*✓ モデル stock\n\n記録しました:\n {4}\.ael\/stock\.k\n {4}\.quintael\/models\/stock\.qnt\n\n次: /,
+    /✓ Requirements \(AEL\)\n✓ Links between requirements and models\n[\s\S]*✓ Model stock\n\nRecorded:\n {4}\.ael\/stock\.k\n {4}\.quintael\/models\/stock\.qnt\n\nNext: /,
   );
   assert.match(await told("npx", ["quintael", "check"]), /✓ pin\n/);
 
@@ -40,7 +43,7 @@ test("the package, once installed, checks and pins the example", async () => {
     const block = [...text.matchAll(/^```\w+\n([\s\S]*?)^```$/gm)].find((m) =>
       m[1]?.startsWith(from),
     );
-    assert.ok(block?.[1], `${skill} に ${from} の見本がありません`);
+    assert.ok(block?.[1], `${skill} has no sample ${from}`);
     return block[1];
   };
   await writeFile(join(root, ".ael/seat.k"), await shown("quintael-ael", "# .ael/seat.k"));
@@ -50,11 +53,11 @@ test("the package, once installed, checks and pins the example", async () => {
   );
   assert.match(
     await told("npx", ["quintael", "pin"]),
-    /モデルで確かめない: short_name: [\s\S]*✓ モデル seat\n[\s\S]*記録しました:/,
+    /Not verified by a model: short_name: [\s\S]*✓ Model seat\n[\s\S]*Recorded:/,
   );
   assert.match(
     await told("npx", ["quintael", "generate"]),
-    /seat: テスト[\s\S]*take_a_seat（someoneWaits）: [1-9]/,
+    /seat: \d+ tests[\s\S]*take_a_seat \(someoneWaits\): [1-9]/,
   );
   assert.equal((await run("npx", ["quintael", "check"], root)).code, 0);
 
@@ -63,6 +66,6 @@ test("the package, once installed, checks and pins the example", async () => {
   await mkdir(inside);
   const refused = await run("npx", ["quintael", "init"], inside);
   assert.equal(refused.code, 1, refused.out);
-  assert.match(refused.out, /何も置いていません[\s\S]*existing workspace/);
+  assert.match(refused.out, /nothing was put in place[\s\S]*existing workspace/);
   assert.deepEqual(await readdir(inside), []);
 });

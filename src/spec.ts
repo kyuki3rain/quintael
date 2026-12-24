@@ -2,6 +2,7 @@ import { posix } from "node:path";
 import { ael } from "./ael.ts";
 import type { Outcome } from "./check.ts";
 import type { Config, Model } from "./config.ts";
+import { say } from "./words/index.ts";
 
 /**
  * What AEL has a model show: the entry, and the definition that stands for it there. An invariant's
@@ -74,7 +75,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
   const outcomes: Outcome[] = [
     {
       step: "spec",
-      what: "要件（AEL）",
+      what: say.spec,
       ok: found !== undefined && entities !== undefined && wrong.length === 0,
       detail:
         found === undefined || (entities === undefined && wrong.length === 0)
@@ -88,7 +89,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
   const link = links(config, models, entities);
   outcomes.push({
     step: "model",
-    what: "要件とモデルの対応",
+    what: say.links,
     ok: link.wrong.length === 0,
     detail: [...link.wrong, ...link.notes],
   });
@@ -97,7 +98,7 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
   const pending = found.filter(unpinned).map((d) => /`([^`]+)`/.exec(d.message)?.[1] ?? d.message);
   // The text of a requirement alone: only a person or an AI can tell whether the model is still right.
   const files = [...new Set(pending)].sort().map((f) => {
-    if (f === ".ael/ael.pins") return "まだ一度も pin していません";
+    if (f === ".ael/ael.pins") return say.neverPinned;
     const stale = models.filter((m) => {
       const own = filesOfModel(config, m);
       return (
@@ -107,13 +108,11 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
         )
       );
     });
-    return stale.length > 0
-      ? `${f}（モデル ${stale.map((m) => m.name).join(", ")} は前のまま。見直して、直す所が無いか確かめてください）`
-      : f;
+    return stale.length > 0 ? say.modelLeft(f, stale.map((m) => m.name).join(", ")) : f;
   });
   outcomes.push({
     step: "pin",
-    what: pending.length > 0 ? "pin がまだ" : "pin",
+    what: pending.length > 0 ? say.notPinned : say.pin,
     ok: pending.length === 0,
     detail: files,
   });
@@ -162,37 +161,28 @@ function links(config: Config, models: Model[], entities: Entity[]) {
       const def = v.purpose?.trim() ?? "";
       if (/^[A-Za-z_]\w*$/.test(def)) shown.get(model.name)?.push({ id, kind, def });
       else if (kind === "invariant" || def !== "")
-        wrong.push(
-          `${id}: impl.file("${v.path}") の二つ目の引数（purpose）には、モデルでの${kind === "invariant" ? "約束" : "場面"}の名前だけを書いてください`,
-        );
+        wrong.push(say.badPurpose(id, v.path ?? "", kind === "invariant"));
     }
     const gaps = (e.impl_binding?.unverified ?? []).map((g) => g.reason.trim());
-    notes.push(...gaps.map((reason) => `モデルで確かめない: ${id}: ${reason}`));
+    notes.push(...gaps.map((reason) => say.gap(id, reason)));
     if (any || gaps.length > 0 || kind !== "invariant") continue;
     // Something else may well verify it. The text of the spec itself is no such thing.
     const others = (e.impl_binding?.verified_by ?? []).filter((v) => !v.path?.startsWith(".ael/"));
     if (others.length > 0)
-      notes.push(
-        `モデルで確かめない: ${id}: ${others.map((v) => v.path ?? v.kind).join(", ")} で確かめる`,
-      );
-    else
-      wrong.push(
-        `${id} を確かめるモデルがありません。モデルの約束を verified_by に挙げるか、モデルにしない理由を unverified = [impl.Gap { reason = "..." }] に書いてください`,
-      );
+      notes.push(say.gap(id, say.elsewhere(others.map((v) => v.path ?? v.kind).join(", "))));
+    else wrong.push(say.noModelFor(id));
   }
   // A file no entry names is pinned by none, and could change without anyone being told.
   const named = new Set(entities.flatMap(filesOf));
   for (const f of [...new Set(models.flatMap((m) => filesOfModel(config, m)))].sort())
-    if (!named.has(f)) wrong.push(`${f} を verified_by に挙げている要件も性質もありません`);
+    if (!named.has(f)) wrong.push(say.unnamedModel(f));
   // Pins are for whole files, so one entry naming the text is enough for all that are in it.
-  for (const f of [...texts].sort())
-    if (!named.has(f))
-      wrong.push(`${f} の要件のどれか一つの verified_by に、impl.file("${f}") も挙げてください`);
+  for (const f of [...texts].sort()) if (!named.has(f)) wrong.push(say.unnamedSpec(f));
   return { shown, wrong, notes };
 }
 
 /** What `ael pin` does, and nothing else. */
 export async function pin(root: string): Promise<void> {
   const r = await ael(root, ["pin"]);
-  if (r.code !== 0) throw new Error(`ael pin が失敗しました:\n${r.out.trim()}`);
+  if (r.code !== 0) throw new Error(`${say.pinFailed}\n${r.out.trim()}`);
 }

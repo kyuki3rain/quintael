@@ -3,6 +3,7 @@ import { join } from "node:path";
 import type { Driven } from "./drive.ts";
 import { each, inTemp, quint } from "./quint.ts";
 import { DRIVER, depths, driver, readTrace, type Trace } from "./trace.ts";
+import { say } from "./words/index.ts";
 
 /**
  * Orders of operations that break a promise, and what the search never reached. It samples, so
@@ -17,9 +18,7 @@ const BROKE = /invariant violated|\[violation\]/i;
 
 /** Quint's own words, with what to do where they do not say it. */
 const explain = (out: string) =>
-  /QNT202/.test(out)
-    ? `${out.trim()}\n同じ名前の変数が、import した二つのモデルにあるようです。変数の名前は、モデルをまたいで変えてください`
-    : out.trim();
+  /QNT202/.test(out) ? `${out.trim()}\n${say.sameVariable}` : out.trim();
 
 export const findHoles = (model: Driven, seed: number): Promise<Findings> =>
   inTemp(async (dir) => {
@@ -49,7 +48,7 @@ export const findHoles = (model: Driven, seed: number): Promise<Findings> =>
     }
     const never = observations.filter((w) => {
       const n = new RegExp(`^${w} was observed in (\\d+) `, "m").exec(r.out)?.[1];
-      if (n === undefined) throw new Error(`Quint の出力を読めません:\n${r.out.trim()}`);
+      if (n === undefined) throw new Error(`${say.oddOutput}\n${r.out.trim()}`);
       return n === "0";
     });
     return { holes: [], never };

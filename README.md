@@ -1,80 +1,84 @@
 # Quintael
 
-やりたいことを、確かめられる要件と、どの言語の実装にも流せるテストに変える道具です。
+English | [日本語](README.ja.md)
 
-[AEL](https://ael.sh) に要件を、[Quint](https://quint-lang.org) に動きのモデルを書き、モデルから公開の形式 [ITF](https://apalache-mc.org/docs/adr/015adr-trace.html) のテストケースを作ります。書くのは AI（スキルが助けます）、確かめてテストを作るのはコマンドで、コマンドは AI を使いません。
+Quintael turns what you want into requirements that can be checked, and into tests that an implementation in any language can run.
 
-## 始め方
+You write the requirements in [AEL](https://ael.sh) and a model of the behavior in [Quint](https://quint-lang.org). From the model, Quintael makes test cases in an open format, [ITF](https://apalache-mc.org/docs/adr/015adr-trace.html). An AI does the writing, helped by skills. Commands do the checking and make the tests, and they use no AI.
 
-要るのは、Node.js 26 以上、git、tar と、macOS か Linux（glibc）です。まだ npm には出していないので、GitHub から入れます。ほかの環境では、AEL を自分で入れ、環境変数 `QUINTAEL_AEL` で場所を教えてください（動きは確かめていません）。
+## Getting started
+
+You need Node.js 26 or later, git, tar, and macOS or Linux (glibc). Quintael is not on npm yet, so install it from GitHub. On other systems, install AEL yourself and say where it is in the environment variable `QUINTAEL_AEL` (this has not been tried).
 
 ```sh
 npm install -D github:kyuki3rain/quintael
-npx quintael init     # リポジトリの一番上で
+npx quintael init     # at the top of your repository
 ```
 
-Quint は npm の依存として一緒に入ります。`init` は AEL を取り（チェックサムを確かめます）、Quint を一度動かして、Quint が要るものを自分で用意するのを済ませます。置いたスキルは Claude Code が読みます。ほかの AI で使うなら、`--skills <場所>` で置き場所を変えてください。あとは AI に「この要件を Quintael で固めて」と頼むか、下の流れを自分で進めます。
+For Japanese, use `npx quintael init --language ja`.
 
-まず動かしてみるなら、見本を置きます。
+Quint comes along as an npm dependency. `init` gets AEL and verifies its checksum, then runs Quint once so that Quint can fetch what it needs. Claude Code reads the skills it puts in place. For another AI, choose where they go with `--skills <dir>`. Then ask your AI to "settle these requirements with Quintael", or follow the steps below yourself.
 
-| 見本 | 置く所 |
+To see it run first, copy the example:
+
+| Example | Copy it to |
 |---|---|
-| [`examples/stock.k`](examples/stock.k)（要件） | `.ael/stock.k` |
-| [`examples/stock.qnt`](examples/stock.qnt)（モデル） | `.quintael/models/stock.qnt` |
+| [`examples/stock.k`](examples/stock.k) (requirements) | `.ael/stock.k` |
+| [`examples/stock.qnt`](examples/stock.qnt) (model) | `.quintael/models/stock.qnt` |
 
 ```sh
-npx quintael check      # 要件とモデルを確かめる
-npx quintael pin        # この内容で決まり、と記録する
-npx quintael generate   # テストケースを作る
+npx quintael check      # check the requirements and the model
+npx quintael pin        # record that this is what was decided
+npx quintael generate   # make the test cases
 ```
 
-要件からテストケース、動く製品までを通した見本は、[お店の順番待ち](examples/waitlist)にあります。
+For an example that goes all the way from requirements to a working product, see the [waiting list for a shop](examples/waitlist). Its requirements are in Japanese.
 
-この先の説明では、`npx` を省いて書きます。
+The rest of this page leaves out `npx`.
 
-Quintael を新しくしたら、もう一度 `init` を実行してください。手で直していないスキルは新しくなり、直したものはそのまま残ります（見分けるための記録が `.quintael/skills.json` です。コミットしてください）。
+After updating Quintael, run `init` again. Skills you have not edited are updated, and those you have are left alone. `.quintael/skills.json` records which is which, so commit it.
 
-## 流れ
+## How it goes
 
-新しく作るときも、仕様を変えるときも同じです。
+The steps are the same for something new and for a change.
 
 ```text
-要件を AEL に書く → モデルを Quint に書く → quintael check → quintael pin → quintael generate → 人が見てコミット
+requirements in AEL -> model in Quint -> quintael check -> quintael pin -> quintael generate -> a person looks, and commits
 ```
 
-1. 要件を AEL に書く（スキル `quintael-ael`）
-2. 状態や順番が絡む所を Quint に書き、AEL と照合する（スキル `quintael-quint`）
-3. `quintael check` で、約束が破れる手順を探す。要件が決まっていない所だったら、人に聞いて 1 に戻る
-4. 仕様が固まったら `quintael pin` で「この内容で決まり」と記録する
-5. `quintael generate` でテストケースを作る
-6. 製品のテストに「つなぎ」を書いて、テストケースを流す（[見本](examples/replay.mjs)）。ここからは製品の側の仕事で、`check` は見ません
+1. Write the requirements in AEL (skill `quintael-ael`).
+2. Model in Quint what depends on state or order, and compare the model with AEL (skill `quintael-quint`).
+3. Run `quintael check` to look for steps that break what must always hold. If the requirements turn out to leave something open, ask a person and go back to 1.
+4. Once the spec is settled, record it with `quintael pin`.
+5. Make the test cases with `quintael generate`.
+6. Write an adapter in your product's own tests that plays the test cases ([example](examples/replay.mjs)). From here on it is up to the product: `check` does not look at it.
 
-### もう動いている製品に入れる
+### In a product that already runs
 
-製品全体を先に書く必要はありません。次に変える機能から、一つずつ入れます。変える前に、今の動きを要件とモデルに書き起こし（スキル `quintael-capture`。AI に「この機能の今の動きを Quintael で書き起こして」と頼みます）、それだけを一つの PR にしてから、上の流れで変えます。書いた範囲の外は、`check` が全部通っても守られていません。
+You do not have to write down the whole product first. Bring Quintael in one feature at a time, starting with the next one you will change. Before the change, write down how it behaves today: ask your AI to "write down how this feature behaves today with Quintael" (skill `quintael-capture`). Make that a pull request of its own, then make the change with the steps above. Nothing outside of what you wrote down is protected, even when `check` passes.
 
-### 人と AI
+### People and AI
 
-人が打っても AI に任せてもかまいません。AI には、スキル `quintael` が全体の手順と、人に聞く所を教えます。
+You can run the commands yourself or leave them to an AI. The skill `quintael` tells the AI the whole procedure, and when to ask a person.
 
-`check` は、何も直していなければ全部通ります。要件かモデルを直すと、**直したものだけがエラーになり**、`pin` まで済むと消えます。途中でコミットしても消えません。穴を探すのは、変わったモデルだけです（AEL の pin と比べます）。`ael pin` を直接打って確認を飛ばしたものも見つけられるように、**CI では `quintael check --all` で全部を調べます**。直すつもりのないものがエラーに出たら、うっかり変えています。
+`check` passes as long as nothing has changed. When you change a requirement or a model, **only what you changed becomes an error**, until it is pinned. Committing halfway does not make the error go away. Only models that have changed are searched, going by the pins of AEL. **In CI, run `quintael check --all` to search every model**: that also catches a change that was pinned directly with `ael pin` and never checked. If something you did not mean to change is listed, you changed it by accident.
 
-## コマンド
+## Commands
 
-| コマンド | すること |
+| Command | What it does |
 |---|---|
-| `quintael init` | AEL（公式のものを、チェックサムを確かめて `.quintael/bin/` へ）、設定、モデルのフォルダ、スキルを置き、Quint が動くか確かめる。手で直したものは書き換えない |
-| `quintael check [モデル…]` | AEL、要件とモデルの対応、モデルの穴、pin を確かめる。テストケースと製品は見ない。何も書き換えない。モデルを書くと、変わっていなくてもそれだけを調べる。`--all` で全部 |
-| `quintael pin` | 要件、対応、モデルの穴を確かめ、全部通ったときだけ記録する |
-| `quintael generate [モデル…]` | Quint 標準の `quint run --mbt` で手順をたくさん試し、モデルに挙げた場面を通るものと、違う動きをするものを選んでテストケースにする。前のものと置き換える。モデルを名指ししなければ、モデルがもう無いものも消す。pin がまだなら止まる |
+| `quintael init` | Puts in place AEL (the official build, checksum verified, in `.quintael/bin/`), the settings, the directory for models, and the skills, and makes sure that Quint runs. Leaves alone what you edited |
+| `quintael check [model...]` | Checks the requirements in AEL, their links to the models, whether a model can break what must hold, and the pins. Does not look at the test cases or the product. Changes nothing. With model names, searches just those, changed or not. `--all` searches every model |
+| `quintael pin` | Checks the requirements, the links and the models, and records them only if all is well |
+| `quintael generate [model...]` | Makes many runs with Quint's own `quint run --mbt`, and keeps as test cases those that show the scenes the model names, and those that differ most. Replaces the ones it made before. Without model names, also removes those whose model is gone. Stops if the spec is not pinned |
 
-`quintael pin` は、確かめたあとに **`ael pin` をそのまま実行するだけ**です。記録されるもの（`.ael/ael.pins`）は、`ael pin` を直接打ったときと同じです。
+After checking, `quintael pin` does nothing but **run `ael pin`**. What it records (`.ael/ael.pins`) is the same as if you had run that yourself.
 
-要件の変更を認めるのは人で、コミットやレビューがその印です。AEL はコミットするまで「承認待ち」（`spec/readonly`）と言いますが、`quintael check` はエラーに数えません。
+It is a person who approves a change to the requirements, by a commit or a review. AEL calls a change "waiting for approval" (`spec/readonly`) until it is committed. `quintael check` does not count that as an error.
 
-### CI で流す
+### In CI
 
-`.quintael/bin/` はコミットしないので、CI でも `quintael init` を先に流します。AEL と、Quint が自分で用意するもの（`~/.quint`）をキャッシュすると、取りに行くのは最初の一回と、版が上がったときだけになります。GitHub Actions なら次のとおりです。
+`.quintael/bin/` is not committed, so CI has to run `quintael init` first. Cache AEL and what Quint fetches for itself (`~/.quint`), and they are downloaded only the first time and when a version changes. With GitHub Actions:
 
 ```yaml
 - uses: actions/checkout@v6
@@ -89,56 +93,63 @@ Quintael を新しくしたら、もう一度 `init` を実行してください
     restore-keys: quintael-${{ runner.os }}-${{ runner.arch }}-
 - run: npm ci
 - run: npx quintael init
-  env: { GITHUB_TOKEN: "${{ github.token }}" }   # Quint が GitHub から取るとき、回数制限で断られないように
-- run: npx quintael check --all   # 要件とモデル
-- run: npm test                    # 製品（テストケースはここで流れる）
+  env: { GITHUB_TOKEN: "${{ github.token }}" }   # so that GitHub does not refuse Quint for too many requests
+- run: npx quintael check --all   # requirements and models
+- run: npm test                   # the product, which plays the test cases
 ```
 
-### 探し方を変える
+### Searching differently
 
-探し方は、`check` のフラグで一回だけ変えられます。設定もテストケースも変わりません。付けると、変わっていないモデルも調べます。
+Flags of `check` change the search for that one time. The settings and the test cases stay as they are. With any of these flags, models that have not changed are searched too.
 
 ```sh
-quintael check stock --max-steps 40 --max-samples 200000   # 長い手順を、たくさん
-quintael check --seed random                       # 毎回違う手順を。使った種を出すので、--seed <数> で再現できる
+quintael check stock --max-steps 40 --max-samples 200000   # many long runs
+quintael check --seed random                       # different runs each time; repeat one with --seed <n>, using the seed it tells
 ```
 
-## 設定
+## Settings
 
 ```yaml
 # .quintael/config.yml
+language: en         # what people read: the commands, and what an AI tells you
+ael-language: en     # the requirements in .ael/
 models: .quintael/models
-testcases: .quintael/testcases   # generate が作る、手順と期待する値の JSON
-max-steps: 20        # 一つの手順の長さ（check が探す深さ）
-test-steps: 10       # generate が作るテスト一本の長さ。省くと max-steps
-max-samples: 20000   # 試す手順の数
-seed: 1              # random にすると毎回変わり、使った種を出力に出す
-n-traces: 1000       # generate が試しに作る手順の数（モデルごと）
-keep: 30             # その中から、テストケースに残す数
+testcases: .quintael/testcases   # the steps and expected values that generate makes, in JSON
+max-steps: 20        # how long one run is: how deep check looks
+test-steps: 10       # how long one test is; max-steps if left out
+max-samples: 20000   # how many runs are tried
+seed: 1              # random differs each time, and the output tells the one used
+n-traces: 1000       # how many runs generate makes, for each model
+keep: 30             # how many of them it keeps as test cases
 ```
 
-`max-steps`、`max-samples`、`seed`、`n-traces` は、`quint run` の同じ名前のオプションです。`test-steps` と `keep` は Quintael の設定です。画面を通して流すなど、一本に時間がかかるときは、`test-steps` を短くします。`max-steps` はそのままなので、`check` が穴を探す深さは変わりません。テストケースをそのまま製品に流すなら、初期値のままで構いません。一本ずつテストコードに書き起こすなら、書ける数まで減らしてください。モデルに挙げた場面（`observation`）を通るものから残ります。どれも省けます。`max-steps`、`max-samples`、`seed` はフラグが優先です。
+All of them can be left out; both languages are then `en`. `--max-steps`, `--max-samples` and `--seed` take precedence over the settings.
 
-## モデル
+- **`language` and `ael-language`**: the commands speak English and Japanese (`ja`). With any other `language` they speak English, while an AI still talks to you in the language you set. Quint models are always in English, including names and comments, and so are the skills.
+- **`max-steps`, `max-samples`, `seed`, `n-traces`**: the options of `quint run` with the same names.
+- **`test-steps`**: make it shorter if each test takes long, as when playing them on a screen. `check` still looks as deep as `max-steps`.
+- **`keep`**: the default is fine if your tests play the test cases as they are. If you write out each one as test code, lower it to as many as you can write. Those that show the scenes named in the model (`observation`) are kept first.
 
-一つのモデルは `.qnt` 一つです。普通の Quint で書き、Quintael は次の名前を読みます。例は [examples](examples) にあります。
+## Models
+
+One `.qnt` file is one model. Write ordinary Quint; Quintael reads these names. There are examples in [examples](examples).
 
 ```quint
 action init = ...
-// 外からできること。値を名前の付いた集合から選び、操作を並べる
+// What can be done from outside: picks values from sets that have a name, and lists operations
 action step = { nondet u = USERS.oneOf() any { order(u), pay(u), wait } }
-invariant neverOversold = ...     // いつも成り立つ
-observation soldOut = ...         // 一度は起きるはず
+invariant neverOversold = ...     // always holds
+observation soldOut = ...         // must come about at least once
 ```
 
-- `init`、`step`、`invariant`、`observation` は Quint の標準の書き方です。モデルにある `invariant`（いつも成り立つ約束）と `observation`（一度は起きるはずの場面）は、全部確かめます。操作の中では値を選ばず、`step` で選んで渡します。
-- Quintael 専用の書き方はありません。
-- 隣のファイルを `import ... from "./名前"` で読み込めます。`step` の無いファイルは、読み込まれるだけの部品として扱います。
-- 二つのモデルにまたがる約束は、両方を import する小さなモデルに書きます。状態を持つモデルを import したモデルは約束だけを確かめ、テストケースは作りません。
+- `init`, `step`, `invariant` and `observation` are standard Quint. Every `invariant` (what always holds) and every `observation` (a scene that must come about at least once) in a model is checked. Do not pick values inside operations: pick them in `step` and pass them in.
+- There is no syntax that only Quintael knows.
+- A file beside the model can be read with `import ... from "./name"`. A file without a `step` is taken for a part that others import.
+- To state something that spans two models, write a small model that imports both. A model that imports another with state of its own is only checked, and gets no test cases.
 
-### 要件とモデルの対応
+### Linking requirements and models
 
-対応は AEL の `verified_by` に書きます。
+The links are written in AEL, in `verified_by`.
 
 ```python
 # .ael/stock.k
@@ -150,65 +161,66 @@ impl.Bind(ref.invariant("never_oversold")) {
 }
 ```
 
-- 二つ目の引数（`purpose`）に、モデルの中の名前を書きます。
-  - 性質（`Invariant`）には、**いつも成り立つ約束**（`invariant`）の名前。破れる手順があればエラーです。
-  - 要件（`Requirement`）には、**一度は起きるはずの場面**（`observation`）の名前。一度も起きなければエラーです。省けます。二つ以上あれば `impl.file` を並べます。
-- **要件のファイル自身も、その中のどれか一つに挙げます**（上の `impl.file(".ael/stock.k")`）。AEL が pin するのは `verified_by` に挙げたファイルなので、こうすると、そのファイルのどの要件の文が変わっても気づけます。
-- import される共通のファイルも、どこかに挙げます。
-- **性質（`Invariant`）は、モデルで確かめるか、確かめない理由を書くかのどちらかです。** どちらも無ければエラーです。理由は `impl.Gap` に書き、`check` が毎回そのまま出します。「状態が絡まない」のか「今は破れている」のかを、あとの人が見分けられるようにするためです。ほかのテストなどを `verified_by` に挙げてもかまいません。要件（`Requirement`）は、モデルが無くてもエラーになりません。
+- The second argument (`purpose`) is a name in the model.
+  - For an `Invariant`, the name of an **`invariant`**. It is an error if any steps break it.
+  - For a `Requirement`, the name of an **`observation`**. It is an error if it never comes about. It can be left out, and there can be several `impl.file`.
+- **Name the file of requirements itself in one of its entries, too** (`impl.file(".ael/stock.k")` above). AEL pins the files that `verified_by` names, so this way a change to the text of any requirement in the file is noticed.
+- Name shared files that are imported somewhere, too.
+- Whole files are pinned, so keep one file of requirements for each model (`.ael/stock.k` and `stock.qnt`).
+- **Every `Invariant` needs either a model that checks it or a reason why there is none.** Having neither is an error. Write the reason in an `impl.Gap`, and `check` shows it each time, so that others can tell "no state is involved" from "broken for now". You can also name something else that verifies it, such as another test, in `verified_by`. A `Requirement` without a model is not an error.
 
 ```python
 impl.Bind(ref.invariant("price_with_tax")) {
-    unverified = [impl.Gap { reason = "一回の計算で決まり、状態が絡まない" }]
+    unverified = [impl.Gap { reason = "Settled by one calculation; no state is involved" }]
 }
 ```
 
-- pin はファイル単位なので、要件のファイルはモデルごとに分けます（`.ael/stock.k` と `stock.qnt`）。
+## Test cases
 
-## テストケース
+Quint makes `n-traces` random runs that the model allows, and Quintael keeps `keep` of them.
 
-中身は、モデルが許す操作の順番を Quint がランダムに `n-traces` 本作り、その中から Quintael が `keep` 本選んだものです。
+- First it picks runs so that every scene named in the model (`observation`) is in at least one.
+- Then it picks those with the most moves not covered yet. A move is an operation with what things were like before and after it: how large sets and lists are, which case applies, and which scene it is. Different names or numbers do not make a different move.
 
-- はじめに、モデルに挙げた場面（`observation`）を、どれも一本は通るように選びます。
-- 残りは、まだ通っていない動きを多く通るものから選びます。動きは、操作と、その前後の様子です。様子は、集合や列の大きさ、どの場合に当たるか、どの場面かで見分け、名前や数の違いは区別しません。
-
-`generate` は、場面ごとに、それを通るテストの本数を出します。0 本なら、製品のその部分を壊してもテストケースは気づかないので、出てくる案内に従って増やしてください。**大事な場面は `observation` に書いておく**と、テストケースから抜けません。
+`generate` tells how many tests each scene is in. If it is 0, the test cases will not notice when that part of the product breaks, so do what the message says. **Name the scenes that matter as an `observation`**, and they stay in the test cases.
 
 ```text
-stock: テスト 30 本（探した中の 268 通りの動きのうち 249 を通る）
-    hold_then_buy（soldOut）: 22 本
-    hold_then_buy（tooLate）: 21 本
+stock: 30 tests (covering 249 of the 268 distinct moves found)
+    hold_then_buy (soldOut): 22 tests
+    hold_then_buy (tooLate): 21 tests
 ```
 
-同じモデル、設定（`test-steps`、`seed`、`n-traces`、`keep`）、同じ版の Quintael からは、同じテストケースができます。
+The same model, settings (`test-steps`, `seed`, `n-traces`, `keep`) and version of Quintael give the same test cases.
 
-テストケースは `generate` の成果物で、`check` は見ません。**モデルや設定を変えたら、作り直すのを忘れないでください。**扱い方は二つあります。
+Test cases are the output of `generate`, and `check` does not look at them. **Remember to make them again after changing a model or a setting.** There are two ways to handle them:
 
-- コミットしておく。中身の変化をレビューで見られます。
-- コミットせず（`.gitignore` に入れ）、製品のテストの前に毎回 `quintael generate` を流す。古いままになりません。
+- Commit them. Reviews then show how they change.
+- Do not commit them (put them in `.gitignore`), and run `quintael generate` before your product's tests each time. They are then never out of date.
 
-同じフォルダに、手で書いたテスト（`名前.itf.json`）を足してもかまいません。`generate` が入れ替えるのは自分が作ったものだけです。作ったものかどうかは、ファイル名の末尾（中身のハッシュ）で見分けます。作ったものを直したいときは、別の名前で写してから直してください。
+You may add tests of your own (`name.itf.json`) to the same directory. `generate` replaces only those it made, which it tells by the end of the file name, a hash of what is in the file. To change one it made, copy it under another name first.
 
-操作は `mbt::actionTaken`、引数は `mbt::nondetPicks` に入ります。引数の名前は、`step` で付けたものではなく、操作の引数の名前です。その操作に無い引数は `{ "tag": "None" }` になります。
+The operation is in `mbt::actionTaken`, and its arguments are in `mbt::nondetPicks`. Arguments go by the names the operation gives them, not by those in `step`. One that the operation does not have is `{ "tag": "None" }`.
 
-テストケースには、モデルの変数が全部入ります。製品で何を比べるかは、テストケースを製品のテストに直すコード（つなぎ）が決めます。
+A test case has every variable of the model. Which of them to compare with the product is up to the adapter that plays it.
 
-## 言えることと、言えないこと
+## What this does and does not tell you
 
-- テストケースは、モデルの動きの一部を試すもので、全部ではありません。心配なら `keep` や `test-steps` を増やします。
-- 穴が見つからないことは、証明ではありません。決めた回数だけ手順を試した結果です。
-- モデルに書かなかったこと（時間の長さ、速さ、見た目など）は、テストケースでは守れません。
+- The test cases try part of what the model does, not all of it. If you are worried, raise `keep` or `test-steps`.
+- That nothing broke is not a proof. It is the result of trying a set number of runs.
+- What is not in the model, such as lengths of time, speed and looks, is not protected by the test cases.
 
-## 開発
+## Development
 
 ```sh
 npm install
-npm run typecheck && npm run lint && npm test   # テストは数分
-npm run build                                   # dist/ に作る
+npm run typecheck && npm run lint && npm test
+npm run build                                   # into dist/
 ```
 
-ほかのリポジトリで試すときは、`npm run build` のあと `node <ここの場所>/dist/cli.js init` です。
+To try it in another repository, run `npm run build`, then `node <path to this repository>/dist/cli.js init` there.
 
-## ライセンス
+What the commands say is in [`src/words`](src/words), one file for each language. English comes first: to add a language, write a file with everything that `en.ts` has, and name it in `index.ts`.
+
+## License
 
 [Apache-2.0](LICENSE)
