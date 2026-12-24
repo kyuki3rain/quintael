@@ -5,7 +5,7 @@ description: Write decided requirements, what must always hold, and the reasons 
 
 # Writing in AEL
 
-The requirements live in `.ael/`. Start from the sample below. For anything it does not show, ask the tool; do not write syntax from memory. The text goes in `ael-language` (see the skill quintael).
+The requirements live in `.ael/`. Start from the sample below. For anything it does not show, ask the tool; do not write syntax from memory. The text goes in `ael-language` (see the skill quintael). `init` leaves `.ael/system.k` in English: if `ael-language` is another, put its `title` and `statement` in that one first.
 
 ```sh
 .quintael/bin/ael-* doc authoring            # how to write it

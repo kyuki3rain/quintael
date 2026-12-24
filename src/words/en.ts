@@ -1,3 +1,5 @@
+const tests = (n: number) => (n === 1 ? "1 test" : `${n} tests`);
+
 /** What the commands say. This is the one to change first: the other languages have its shape. */
 export const en = {
   usage: `quintael <command>
@@ -33,13 +35,13 @@ export const en = {
   noTestsOfOthers: (model: string) =>
     `${model}: made of other models, so it gets no tests of its own`,
   made: (model: string, n: number, seen: number, kept: number, byHand: number) =>
-    `${model}: ${n} tests (covering ${kept} of the ${seen} distinct moves found)${byHand > 0 ? `; ${byHand} put there by hand left alone` : ""}`,
-  scene: (name: string, n: number, why: string) => `${name}: ${n} tests${why && `  <- ${why}`}`,
+    `${model}: ${tests(n)} (covering ${kept} of the ${seen} distinct moves found)${byHand > 0 ? `; ${byHand} put there by hand left alone` : ""}`,
+  scene: (name: string, n: number, why: string) => `${name}: ${tests(n)}${why && `  <- ${why}`}`,
   raiseKeep: "raise keep",
   neverMade: (traces: string, own: string, steps: string) =>
     `never came up in the runs made. Raise ${traces}, or the length of a test (${own}, or ${steps} if left out)`,
   cleared: (dir: string, n: number) =>
-    `${dir}: its model is gone, so the ${n} tests made from it were removed`,
+    `${dir}: its model is gone, so what was made from it is removed (${tests(n)})`,
   placed: (dir: string) =>
     `The tests are in ${dir}. Have your product's own tests read and play them`,
   notRecorded: "Nothing was recorded.",

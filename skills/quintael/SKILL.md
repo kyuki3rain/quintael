@@ -15,7 +15,7 @@ Two settings in `.quintael/config.yml` say what to write in. Both are `en` if le
 
 | What | Language |
 |---|---|
-| What you say to a person: questions, explanations, reports | `language` |
+| What you say to a person: questions, explanations, reports, and commit messages and pull requests unless the repository has its own way | `language` |
 | Requirements in `.ael/`: `title`, `statement`, `description`, `rationale`, the reason of an `impl.Gap` | `ael-language` |
 | Quint models: names and comments | always English |
 
