@@ -120,12 +120,8 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal(refused.code, 1);
     assert.match(refused.out, /まだ固まっていません/);
     await pin();
-    const missing = await cli("check");
-    assert.equal(missing.code, 1);
-    assert.match(
-      missing.out,
-      /✓ モデル seat[\s\S]*まだありません[\s\S]*次: quintael generate を実行/,
-    );
+    // Whether there are tests, and what a product makes of them, is nothing to `check`.
+    assert.equal((await cli("check")).code, 0);
 
     const made = await cli("generate");
     assert.equal(made.code, 0, made.out);
@@ -135,18 +131,17 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.ok(wrong.some((r) => r.status === "rejected"));
 
     const all = async () =>
-      Promise.all([...(await files()), "suite.json"].map((f) => readFile(join(tests, f), "utf8")));
+      Promise.all((await files()).map((f) => readFile(join(tests, f), "utf8")));
     const first = await all();
     assert.equal((await cli("generate")).code, 0);
     assert.deepEqual(await all(), first);
 
-    await writeFile(
-      join(root, ".quintael/config.yml"),
-      `${CONFIG}test: echo product-ran && exit 3\n`,
-    );
+    // It used to run the product: one told to still is not to think it does.
+    await writeFile(join(root, ".quintael/config.yml"), `${CONFIG}test: echo product-ran\n`);
     const checked = await cli("check");
     assert.equal(checked.code, 1);
-    assert.match(checked.out, /product-ran[\s\S]*✗ 製品[\s\S]*終了コード 3/);
+    assert.match(checked.out, /test は無くなりました/);
+    assert.doesNotMatch(checked.out, /product-ran/);
   });
 
   test("a test tells the operation and its arguments by their own names, whatever step says", async () => {
@@ -231,12 +226,7 @@ describe("quintael", { concurrency: 3 }, () => {
       assert.ok(traces(tests).every((t) => t.states.length === steps + 1));
       assert.ok(traces(tests).every((t) => !JSON.stringify(t).includes("quintael_")));
     }
-    // Short tests do not make the search short, and what no test shows stays told.
-    const checked = await cli("check");
-    assert.match(
-      checked.out,
-      /✓ テスト群 seat\n[\s\S]*take_a_seat（someoneWaits）の場面を通るテスト/,
-    );
+    // Short tests do not make the search short.
     assert.doesNotMatch((await cli("check", "--all")).out, /someoneWaits）の場面が一度も/);
     await write(`${CONFIG}test-steps: 5\nkeep: 1\n`.replace("keep: 30\n", ""));
     assert.match((await cli("generate")).out, /テスト 1 本/);
@@ -248,7 +238,6 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal((await cli("generate")).code, 0);
     // Now anyone may leave for the one who holds the seat.
     await writeFile(join(models, "seat.qnt"), seat('holder != ""'));
-    assert.match((await cli("check")).out, /今のモデルより古い/);
     await pin();
     const before = await Promise.allSettled(traces(tests).map((t) => play(t, room(true))));
     assert.ok(before.some((r) => r.status === "rejected"));
@@ -416,45 +405,28 @@ describe("quintael", { concurrency: 3 }, () => {
     );
   });
 
-  test("a requirement changed alone stays an error until pinned; so does a test changed by hand", async () => {
-    const { root, cli, tests, files, pin } = await project();
+  test("a requirement changed alone stays an error until pinned", async () => {
+    const { root, cli, pin } = await project();
     await pin();
-    assert.equal((await cli("generate")).code, 0);
     assert.equal((await cli("check")).code, 0);
     // What is as it was pinned is not searched again, unless told to.
     assert.match((await cli("check")).out, /✓ モデル seat（変わっていない/);
     assert.match((await cli("check", "--all")).out, /✓ モデル seat\n/);
     assert.match((await cli("check", "seat")).out, /✓ モデル seat\n/);
-    // Another way to search is for that once: too short a way never gets there, and the tests stay.
+    // Another way to search is for that once: too short a way never gets there.
     const short = await cli("check", "--max-steps", "1");
-    assert.match(
-      short.out,
-      /✗ モデル seat\n\s+take_a_seat（someoneWaits）の場面が一度も[\s\S]*✓ テスト群 seat/,
-    );
+    assert.match(short.out, /✗ モデル seat\n\s+take_a_seat（someoneWaits）の場面が一度も/);
     assert.match(
       (await cli("check", "--seed", "random")).out,
       /^seed: \d+\n[\s\S]*✓ モデル seat\n/,
     );
     assert.match((await cli("check", "--max-samples", "0")).out, /--max-samples は 1 以上/);
-    // Settings that would give other tests make those there old.
-    await writeFile(
-      join(root, ".quintael/config.yml"),
-      "max-steps: 4\nmax-samples: 3000\nn-traces: 100\nkeep: 20\n",
-    );
-    assert.match(
-      (await cli("check")).out,
-      /✗ テスト群 seat\n.*テスト一本の長さ 5 → 4、n-traces 200 → 100、keep 30 → 20（quintael generate）/,
-    );
-    assert.equal((await cli("generate")).code, 0);
-    assert.equal((await cli("check")).code, 0);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     const changed = await cli("check");
     assert.equal(changed.code, 1);
     assert.match(changed.out, /✗ pin がまだ\n\s+\.ael\/seat\.k（モデル seat は前のまま/);
     await pin();
     assert.equal((await cli("check")).code, 0);
-    await rm(join(tests, (await files())[0] ?? ""));
-    assert.match((await cli("check")).out, /書き換えられています[\s\S]*次: quintael generate/);
   });
 
   test("a test put there by hand is left alone; those made before are not, whoever laid them out", async () => {
@@ -467,27 +439,17 @@ describe("quintael", { concurrency: 3 }, () => {
     await writeFile(join(tests, "mine.itf.json"), text);
     // Laid out otherwise, with nothing in it changed.
     await writeFile(join(tests, first), JSON.stringify(JSON.parse(text)));
-    const checked = await cli("check");
-    assert.equal(checked.code, 0, checked.out);
     assert.match((await cli("generate")).out, /手で置いた 1 本はそのまま/);
     assert.deepEqual((await files()).sort(), [...made, "mine.itf.json"].sort());
 
-    // As after a merge: a test the other side had made, which the record there does not tell of.
-    const record = JSON.parse(await readFile(join(tests, "suite.json"), "utf8"));
-    delete record.tests[first];
-    await writeFile(join(tests, "suite.json"), JSON.stringify(record));
-    assert.match((await cli("check")).out, /✗ テスト群 seat\n\s+前に作ったテストが残っています/);
+    // Fewer now, and what was changed under its old name is somebody's work.
+    await writeFile(join(tests, first), text.replace('"Quiet"', '"Ok"'));
     await writeFile(join(root, ".quintael/config.yml"), CONFIG.replace("keep: 30", "keep: 3"));
-    assert.equal((await cli("generate")).code, 0);
-    assert.equal((await files()).length, 4);
-
-    // A value changed is a change, and the file is made again.
-    const [other = ""] = (await files()).filter((f) => f !== "mine.itf.json");
-    const was = await readFile(join(tests, other), "utf8");
-    await writeFile(join(tests, other), was.replace('"Quiet"', '"Ok"'));
-    assert.match((await cli("check")).out, /✗ テスト群 seat\n\s+.*書き換えられています/);
-    assert.equal((await cli("generate")).code, 0);
-    assert.equal(await readFile(join(tests, other), "utf8"), was);
+    await writeFile(join(tests, "suite.json"), '{\n  "model": "x",\n  "tests": {}\n}\n');
+    assert.match((await cli("generate", "--seed", "100003")).out, /テスト 3 本.*手で置いた 2 本/);
+    assert.equal((await files()).length, 5);
+    assert.equal(existsSync(join(tests, "suite.json")), false);
+    await rm(join(tests, first));
 
     // With the model gone, what it made goes and what was made by hand stays.
     await rm(join(models, "seat.qnt"));
@@ -505,30 +467,18 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match(r.out, /✓ モデル seat\n/);
   });
 
-  test("tests of a model that is gone are told and taken away; a record cut short is made again", async () => {
-    const { root, cli, tests, pin, models, bind } = await project();
+  test("tests of a model that is gone are taken away, and nothing else is", async () => {
+    const { root, cli, tests, pin, models } = await project();
     await pin();
     assert.equal((await cli("generate")).code, 0);
-    assert.match((await cli("check")).out, /次: .*製品で流れていません/);
-    await writeFile(join(tests, "suite.json"), "<<<<<<< HEAD\n");
-    assert.match((await cli("check")).out, /✗ テスト群 seat\n.*読めません[\s\S]*quintael generate/);
-    assert.equal((await cli("generate")).code, 0);
-
-    // Nor is what only looks like ours touched.
     const other = join(root, ".quintael/testcases/other");
     await mkdir(other);
     await writeFile(join(other, "suite.json"), "{}");
     await rm(join(models, "seat.qnt"));
-    await writeFile(join(root, ".quintael/config.yml"), "");
-    await bind();
     await writeFile(join(root, "bound.json"), "[]");
-    const left = await cli("check");
-    assert.equal(left.code, 1);
-    assert.match(left.out, /✗ モデルがもう無いテスト群\n\s+\.quintael\/testcases\/seat（/);
     assert.match((await cli("generate")).out, /testcases\/seat: .*消しました/);
     assert.equal(existsSync(tests), false);
     assert.equal(existsSync(join(other, "suite.json")), true);
-    assert.equal((await cli("check")).code, 0);
   });
 
   test("a promise no model stands for has a reason told, or is an error", async () => {
@@ -565,7 +515,7 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("check")).out, /✓ 要件と.*\n\s+.*take_a_seat: 待つ長さは見ていない/);
   });
 
-  test("pin tells what it recorded, not what it is there to settle; a product can wait", async () => {
+  test("pin tells what it recorded, not what it is there to settle", async () => {
     const { root, cli } = await project();
     const first = await cli("pin");
     assert.equal(first.code, 0, first.out);
@@ -577,17 +527,6 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("pin")).out, /変わったものはありません/);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     assert.match((await cli("pin")).out, /記録しました:\n\s+\.ael\/seat\.k\n\n/);
-
-    assert.equal((await cli("generate")).code, 0);
-    await writeFile(
-      join(root, ".quintael/config.yml"),
-      `${CONFIG}test: echo product-ran && exit 3\n`,
-    );
-    assert.equal((await cli("check")).code, 1);
-    const without = await cli("check", "--no-test");
-    assert.equal(without.code, 0, without.out);
-    assert.match(without.out, /製品は流していません/);
-    assert.doesNotMatch(without.out, /product-ran|次:/);
   });
 
   test("init leaves what is there as it is", async () => {

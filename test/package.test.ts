@@ -32,9 +32,7 @@ test("the package, once installed, checks and pins the example", async () => {
     await told("npx", ["quintael", "pin"]),
     /✓ 要件（AEL）\n✓ 要件とモデルの対応\n[\s\S]*✓ モデル stock\n\n記録しました:\n {4}\.ael\/stock\.k\n {4}\.quintael\/models\/stock\.qnt\n\n次: /,
   );
-  const { code, out } = await run("npx", ["quintael", "check"], root);
-  assert.equal(code, 1, out);
-  assert.match(out, /✓ pin\n[\s\S]*次: quintael generate を実行/);
+  assert.match(await told("npx", ["quintael", "check"]), /✓ pin\n/);
 
   // What the skills show to be copied is right as it stands.
   const shown = async (skill: string, from: string) => {

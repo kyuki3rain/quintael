@@ -3,25 +3,24 @@ import { randomInt } from "node:crypto";
 import { existsSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { checkModel, checkProduct, labelOf, nextStep, type Outcome } from "./check.ts";
+import { checkModel, labelOf, nextStep, type Outcome } from "./check.ts";
 import { CONFIG, loadConfig, loadModels, QUINT, TEST_STEPS } from "./config.ts";
 import { drive } from "./drive.ts";
 import { generate } from "./generate.ts";
 import { init } from "./init.ts";
 import { checkSpec, pin } from "./spec.ts";
-import { hasTests, leftOver, removeSuite, suiteDir, writeSuite } from "./suite.ts";
+import { clear, hasTests, others, suiteDir, writeSuite } from "./suite.ts";
 
 const USAGE = `quintael <command>
 
   init [--skills <場所>] [--renew-skills]   AEL とスキルと設定を置く（手で直したものは書き換えない）
-  check [モデル…] [--all] [--no-test]       要件・モデル・テスト群・製品を確かめる（書き換えない）
+  check [モデル…] [--all]                   要件とモデルを確かめる（書き換えない）
   pin                                       要件・対応・モデルの穴が無ければ、今の内容で決まりと記録する（ael pin）
-  generate [モデル…]                        モデルからテスト群を作る（前のものは置き換える）
+  generate [モデル…]                        モデルからテストを作る（前に作ったものは置き換える）
 
   --skills           スキルの場所（省くと .claude/skills）
   --renew-skills     手で直したスキルも、新しいもので上書きする
   --all              変わっていないモデルも、もう一度調べる（CI 向け）
-  --no-test          設定の test があっても、製品を流さない（製品がまだ無いとき）
   --max-steps <数>   check で、一つの手順の長さを設定の代わりに使う
   --max-samples <数> check で、試す手順の数を設定の代わりに使う
   --seed <数>        設定の seed の代わりに使う。random なら毎回変え、使った種を出す
@@ -40,7 +39,7 @@ const STOPS_PIN: Outcome["step"][] = ["spec", "model"];
 
 const KNOWS: Record<string, string[]> = {
   init: ["skills", "renew-skills"],
-  check: ["all", "no-test", "max-steps", "max-samples", "seed"],
+  check: ["all", "max-steps", "max-samples", "seed"],
   pin: ["seed"],
   generate: ["seed"],
 };
@@ -54,7 +53,6 @@ async function main(argv: string[]): Promise<number> {
       skills: { type: "string" },
       "renew-skills": { type: "boolean" },
       all: { type: "boolean" },
-      "no-test": { type: "boolean" },
       "max-steps": { type: "string" },
       "max-samples": { type: "string" },
       seed: { type: "string" },
@@ -128,11 +126,11 @@ async function main(argv: string[]): Promise<number> {
     }
     for (const model of chosen) {
       if (!hasTests(model)) {
-        console.log(`${model.name}: ほかのモデルを組み合わせたものなので、テスト群は作りません`);
+        console.log(`${model.name}: ほかのモデルを組み合わせたものなので、テストは作りません`);
         continue;
       }
       const made = await generate(await drive(model), seed);
-      const { made: n, byHand } = await writeSuite(suiteDir(config, model), model, seed, made);
+      const { made: n, byHand } = await writeSuite(suiteDir(config, model), made.traces);
       console.log(
         `${model.name}: テスト ${n} 本（探した中の ${made.seen} 通りの動きのうち ${made.kept} を通る）${byHand > 0 ? `。ほかに、手で置いた ${byHand} 本はそのまま` : ""}`,
       );
@@ -146,18 +144,21 @@ async function main(argv: string[]): Promise<number> {
         console.log(`    ${labelOf(shown?.get(model.name) ?? [], name).trim()}: ${kept} 本${why}`);
       }
     }
-    for (const dir of positionals.length > 0 ? [] : await leftOver(config, models)) {
-      await removeSuite(dir);
-      console.log(`${relative(config.root, dir)}: モデルがもう無いので、テスト群を消しました`);
+    for (const dir of positionals.length > 0 ? [] : await others(config, models)) {
+      const n = await clear(dir);
+      if (n > 0)
+        console.log(
+          `${relative(config.root, dir)}: モデルがもう無いので、作ったテスト ${n} 本を消しました`,
+        );
     }
     if (chosen.length > 0)
-      console.log("\n次: テスト群を製品で流すつなぎを用意し、quintael check を実行してください");
+      console.log(`\n${config.testcases} に置きました。製品のテストから読んで流してください`);
     return 0;
   }
 
   const outcomes: Outcome[] = [];
   const add = (o: Outcome) => {
-    // To pin is what settles the rest: it is not wrong yet.
+    // That it is not pinned is what this settles.
     if (command !== "pin" || STOPS_PIN.includes(o.step)) tell(o);
     outcomes.push(o);
   };
@@ -166,7 +167,6 @@ async function main(argv: string[]): Promise<number> {
   // What the models must hold is read from it, so without it there is nothing to go on with.
   for (const model of shown ? chosen : [])
     for (const o of await checkModel(
-      config,
       model,
       shown?.get(model.name) ?? [],
       seed,
@@ -184,21 +184,7 @@ async function main(argv: string[]): Promise<number> {
     console.log(`\n${what.join("\n    ")}\n\n次: quintael generate を実行してください`);
     return 0;
   }
-  const old = positionals.length > 0 ? [] : await leftOver(config, models);
-  if (old.length > 0)
-    add({
-      step: "tests",
-      what: "モデルがもう無いテスト群",
-      ok: false,
-      detail: old.map((dir) => `${relative(config.root, dir)}（quintael generate で消えます）`),
-    });
-  if (values["no-test"]) console.log("- 製品は流していません（--no-test）");
-  else if (config.test) add(await checkProduct(config.root, config.test));
-  const next =
-    nextStep(outcomes, models.length > 0) ??
-    (!config.test && !values["no-test"] && chosen.some(hasTests)
-      ? `テスト群はまだ製品で流れていません。流すコマンドを ${CONFIG} の test に書いてください`
-      : undefined);
+  const next = nextStep(outcomes, models.length > 0);
   if (next) console.log(`\n次: ${next}`);
   return outcomes.every((o) => o.ok) ? 0 : 1;
 }
