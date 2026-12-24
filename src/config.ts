@@ -1,12 +1,16 @@
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import { parse } from "yaml";
+import { say, speak } from "./words/index.ts";
 
 export const HOME = ".quintael";
 export const CONFIG = `${HOME}/config.yml`;
 
 export interface Config {
   root: string;
+  /** What people read is in the first, the requirements in the second; that one is for the skills. */
+  language: string;
+  aelLanguage: string;
   /** Where the models are: the `.qnt` files with a `step`. The others are what they import. */
   models: string;
   /** Where the generated tests go, a directory for each model. */
@@ -52,19 +56,20 @@ const isMap = (v: unknown): v is Record<string, unknown> =>
 
 async function readMap(path: string, known: string[]): Promise<Record<string, unknown>> {
   const y: unknown = parse(await readFile(path, "utf8")) ?? {};
-  if (!isMap(y)) throw new Error(`${path}: 形が違います`);
-  if ("test" in y)
-    throw new Error(
-      `${path}: test は無くなりました。この行を消し、製品のテストは check とは別に流してください`,
-    );
+  if (!isMap(y)) throw new Error(say.badShape(path));
+  // Before anything is told of it.
+  if (typeof y.language === "string") speak(y.language);
+  if ("test" in y) throw new Error(say.noTest(path));
   const odd = Object.keys(y).filter((k) => !known.includes(k));
-  if (odd.length > 0) throw new Error(`${path}: 知らない項目です: ${odd.join(", ")}`);
+  if (odd.length > 0) throw new Error(say.unknownKeys(path, odd.join(", ")));
   return y;
 }
 
 export async function loadConfig(root: string): Promise<Config> {
   const path = join(root, CONFIG);
   const y = await readMap(path, [
+    "language",
+    "ael-language",
     "models",
     "testcases",
     ...Object.values(QUINT),
@@ -73,25 +78,26 @@ export async function loadConfig(root: string): Promise<Config> {
     "seed",
   ]).catch((e) => {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
-    throw new Error(`${CONFIG} がありません（quintael init）`);
+    throw new Error(say.noConfig(CONFIG));
   });
   const text = (key: string, or: string) => {
     const v = y[key] ?? or;
-    if (typeof v !== "string") throw new Error(`${path}: ${key} は文字です`);
+    if (typeof v !== "string") throw new Error(say.notText(path, key));
     return v;
   };
   const count = (key: string, or: number) => {
     const v = y[key] ?? or;
-    if (!Number.isSafeInteger(v) || Number(v) < 1)
-      throw new Error(`${path}: ${key} は 1 以上の整数です`);
+    if (!Number.isSafeInteger(v) || Number(v) < 1) throw new Error(say.notCount(path, key));
     return Number(v);
   };
   const seed = y.seed ?? 1;
   if (seed !== "random" && !(Number.isSafeInteger(seed) && Number(seed) >= 0))
-    throw new Error(`${path}: seed は 0 以上の整数か random です`);
+    throw new Error(say.notSeed(path));
   const steps = count(QUINT.steps, 20);
   return {
     root,
+    language: text("language", "en"),
+    aelLanguage: text("ael-language", "en"),
     models: text("models", `${HOME}/models`),
     testcases: text("testcases", `${HOME}/testcases`),
     steps,
@@ -124,8 +130,7 @@ export async function loadModels(config: Config): Promise<Model[]> {
     });
   }
   const alone = files.find((f) => !models.some((m) => f === `${m.name}.qnt` || f in m.imports));
-  if (alone)
-    throw new Error(`${config.models}/${alone} に step が無く、import しているモデルもありません`);
+  if (alone) throw new Error(say.noStep(`${config.models}/${alone}`));
   return models;
 }
 
@@ -137,11 +142,10 @@ async function importsOf(path: string, text: string): Promise<Record<string, str
       /^\s*(?:import|export)\b[^"\n]*\bfrom\s*"([^"]*)"/gm,
     )) {
       const file = `${/^\.\/(\w+)$/.exec(from)?.[1] ?? ""}.qnt`;
-      if (file === ".qnt")
-        throw new Error(`${path}: import できるのは、隣のファイル（"./名前"）です: ${from}`);
+      if (file === ".qnt") throw new Error(say.farImport(path, from));
       if (file in found || file === basename(path)) continue;
       const other = await readFile(join(dirname(path), file), "utf8").catch(() => undefined);
-      if (other === undefined) throw new Error(`${path}: import する ${file} がありません`);
+      if (other === undefined) throw new Error(say.noImport(path, file));
       found[file] = other;
       await visit(other);
     }

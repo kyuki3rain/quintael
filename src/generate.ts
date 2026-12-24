@@ -5,14 +5,13 @@ import type { Driven } from "./drive.ts";
 import { type Picked, pick } from "./pick.ts";
 import { each, inTemp, quint } from "./quint.ts";
 import { DRIVER, driver, readScenes } from "./trace.ts";
+import { say } from "./words/index.ts";
 
 /** What Quint said, but for running out of memory: of that there is only a trace of Node's own. */
 function why(model: Driven, out: string): string {
-  const less = `${QUINT.traces}（今は ${model.traces}）か、テスト一本の長さ（${TEST_STEPS}。省くと ${QUINT.steps}。今は ${model.testSteps}）を減らしてください`;
-  if (/heap out of memory/.test(out)) return `メモリが足りません。${less}`;
-  return out === ""
-    ? `Quint が理由を出さずに終わりました。メモリが足りないのかもしれません。${less}`
-    : `\n${out}`;
+  const less = say.makeLess(QUINT.traces, model.traces, TEST_STEPS, QUINT.steps, model.testSteps);
+  if (/heap out of memory/.test(out)) return say.noMemory(less);
+  return out === "" ? say.noReason(less) : `\n${out}`;
 }
 
 /**
@@ -32,7 +31,7 @@ export const generate = (model: Driven, seed: number): Promise<Picked> =>
     ]);
     const files = (await readdir(dir)).filter((f) => f.endsWith(".itf.json")).sort();
     if (r.code !== 0 || files.length === 0)
-      throw new Error(`${model.name}: 手順を作れませんでした: ${why(model, r.out.trim())}`);
+      throw new Error(say.notMade(model.name, why(model, r.out.trim())));
     const told = await each(files, (f) => readScenes(model, join(dir, f), model.testSteps));
     return pick(told, model.keep, model.observations);
   }, model.imports);

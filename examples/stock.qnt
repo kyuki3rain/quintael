@@ -1,4 +1,4 @@
-// 固定した要件のモデル。操作はいつでも起こりうる（画面を開いたまま時間が切れることもある）。
+// A model of settled requirements. Any operation can happen at any time: time can run out while a page is open.
 module stock {
   type Status = Nothing | Held | Paid
   type Op = Start | Order | Pay | Cancel | Wait
@@ -28,7 +28,7 @@ module stock {
     if (orders.get(u) == Held) becomes(Cancel, u, Ok, free + 1, Nothing)
     else if (orders.get(u) == Paid) becomes(Cancel, u, TooLate, free, Paid)
     else becomes(Cancel, u, Gone, free, Nothing)
-  // 15 分たつ
+  // 15 minutes pass
   action wait = all {
     free' = free + USERS.filter(u => orders.get(u) == Held).size(),
     orders' = USERS.mapBy(u => if (orders.get(u) == Held) Nothing else orders.get(u)),
@@ -38,13 +38,13 @@ module stock {
 
 
   def count(s: Status): int = USERS.filter(u => orders.get(u) == s).size()
-  // 在庫は消えも増えもしない
+  // Items neither vanish nor appear
   invariant stockAddsUp = free + count(Held) + count(Paid) == STOCK
-  // 在庫より多くは売らない
+  // No more are sold than there were
   invariant neverOversold = count(Paid) <= STOCK and free >= 0
-  // 購入できるのは、確保しているときだけ
+  // Buying takes holding
   invariant payNeedsHold = (last.op == Pay and last.result == Ok) implies orders.get(last.user) == Paid
-  // 探した中で一度は起きるはずの場面
+  // Scenes that must come about at least once
   observation soldOut = last.result == SoldOut
   observation tooLate = last.result == TooLate
 }

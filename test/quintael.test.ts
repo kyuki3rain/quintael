@@ -30,7 +30,7 @@ const seat = (leave = "holder == who", more = "", ops = "") => `module seat {
   action step = { nondet who = PEOPLE.oneOf() any { take(who), leave(who)${ops} } }
 ${more}}
 `;
-const CONFIG = "max-steps: 5\nmax-samples: 2000\nn-traces: 200\nkeep: 30\n";
+const CONFIG = "language: ja\nmax-steps: 5\nmax-samples: 2000\nn-traces: 200\nkeep: 30\n";
 
 // Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
 const AEL = `#!/usr/bin/env node
@@ -71,7 +71,7 @@ async function project(model = seat(), scene?: string) {
   await chmod(ael, 0o755);
   process.env.QUINTAEL_AEL = ael;
   const cli = (...args: string[]) => run(process.execPath, [CLI, ...args], root);
-  const init = await cli("init");
+  const init = await cli("init", "--language", "ja");
   assert.equal(init.code, 0, init.out);
   const models = join(root, ".quintael/models");
   await writeFile(join(models, "seat.qnt"), model);
@@ -235,7 +235,10 @@ describe("quintael", { concurrency: 3 }, () => {
   test("running out of memory is told as that, with what to make less of", async () => {
     const { root, cli, files, pin } = await project();
     await pin();
-    await writeFile(join(root, ".quintael/config.yml"), "max-steps: 50\nn-traces: 20000\n");
+    await writeFile(
+      join(root, ".quintael/config.yml"),
+      "language: ja\nmax-steps: 50\nn-traces: 20000\n",
+    );
     const before = process.env.NODE_OPTIONS;
     process.env.NODE_OPTIONS = "--max-old-space-size=100";
     const r = await cli("generate").finally(() => {
@@ -546,6 +549,41 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match((await cli("pin")).out, /変わったものはありません/);
     await writeFile(join(root, ".ael/seat.k"), "a person");
     assert.match((await cli("pin")).out, /記録しました:\n\s+\.ael\/seat\.k\n\n/);
+  });
+
+  test("what is said is in English, or in the language that is set", async () => {
+    const japanese = /[ぁ-んァ-ヶ一-龠、。（）]/;
+    const { root, cli, pin } = await project();
+    const config = join(root, ".quintael/config.yml");
+    const english = async (text: string, ...args: string[]) => {
+      await writeFile(config, CONFIG.replace("language: ja\n", text));
+      const r = await cli(...args);
+      assert.doesNotMatch(r.out, japanese);
+      return r.out;
+    };
+    assert.match(await english("", "check"), /✗ Not pinned yet\n[\s\S]*Next: .*run quintael pin/);
+    // A language there are no words for still says something.
+    assert.match(await english("language: fr\nael-language: ja\n", "check"), /✗ Not pinned yet/);
+    assert.match(await english("", "pin"), /Recorded:\n/);
+    const made = await english("", "generate");
+    assert.match(made, /seat: 30 tests \(covering \d+ of the \d+ distinct moves found\)/);
+    assert.match(made, /take_a_seat \(someoneWaits\): \d+ tests\n/);
+    assert.match(await english("", "check", "--max-steps", "1"), /someoneWaits\) never came about/);
+    assert.match(await english("nowhere: 1\n", "check"), /unknown settings: nowhere/);
+    assert.match(await english("", "--help"), /check \[model\.\.\.\]/);
+
+    // `init` starts in English, or as told; a language that is set is changed where it is set.
+    await rm(config);
+    assert.match((await cli("init")).out, /^Created: \.quintael\/config\.yml$/m);
+    const start = await readFile(config, "utf8");
+    assert.match(start, /^language: en .*\nael-language: en /m);
+    assert.doesNotMatch(start, japanese);
+    assert.match((await cli("init", "--language", "ja")).out, /already en: change it in/);
+    await rm(config);
+    assert.match((await cli("init", "--language", "ja")).out, /^作成: \.quintael\/config\.yml$/m);
+    assert.match(await readFile(config, "utf8"), /^language: ja .*\nael-language: en /m);
+    assert.match((await cli("init")).out, /もう揃っています/);
+    await pin();
   });
 
   test("init leaves what is there as it is", async () => {

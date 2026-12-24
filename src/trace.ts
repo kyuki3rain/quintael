@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import type { Driven } from "./drive.ts";
+import { say } from "./words/index.ts";
 
 // The two variables Quint itself writes the operation of a step in, so tools that read its traces
 // can read these.
@@ -119,7 +120,7 @@ const UNIT = { "#tup": [] };
 
 /** The model's own variables go by their plain names in what Quint writes. */
 function told(state: State, name: string): unknown {
-  if (state[name] === undefined) throw new Error(`${name} が Quint の出した手順にありません`);
+  if (state[name] === undefined) throw new Error(say.notInTrace(name));
   return state[name];
 }
 

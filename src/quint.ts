@@ -4,6 +4,7 @@ import { createRequire } from "node:module";
 import { availableParallelism, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { code } from "./config.ts";
+import { say } from "./words/index.ts";
 
 const require = createRequire(import.meta.url);
 const manifest = require.resolve("@informalsystems/quint/package.json");
@@ -72,10 +73,7 @@ export const readyQuint = () =>
         ["run", join(dir, "ready.qnt"), "--max-samples", "1"],
         process.env.GITHUB_TOKEN ? ["--import", GITHUB] : [],
       );
-      if (r.code !== 0)
-        throw new Error(
-          `Quint を動かせません。取りかけのものが残っているなら、~/.quint の rust-evaluator-* を消して、もう一度 init してください。rate limit と出ていたら、環境変数 GITHUB_TOKEN を渡すか、時間をおいてください:\n${r.out.trim()}`,
-        );
+      if (r.code !== 0) throw new Error(`${say.noQuint}\n${r.out.trim()}`);
     },
     { "ready.qnt": "module ready { var x: int action init = x' = 0 action step = x' = x }\n" },
   );
@@ -157,7 +155,8 @@ export const parse = (
     ]);
     const first = [...new Set(ofImports.flat())];
     const wrong = first.length > 0 ? first : ofModel;
-    if (wrong.length > 0) throw new Error(`${module}.qnt を読めません:\n${wrong.join("\n")}`);
+    if (wrong.length > 0)
+      throw new Error(`${say.unreadable(`${module}.qnt`)}\n${wrong.join("\n")}`);
     const tree = JSON.parse(await readFile(ir, "utf8")) as {
       modules: { name: string; declarations: Node[] }[];
     };
@@ -166,7 +165,7 @@ export const parse = (
     };
     const found = tree.modules.find((m) => m.name === module);
     if (!found || (code(text).match(/^\s*module\s+\w+/gm) ?? []).length > 1)
-      throw new Error(`${module}.qnt にはモジュール ${module} を一つだけ書きます`);
+      throw new Error(say.oneModule(module));
     // Quint counts characters; a string here counts some of them, such as emoji, as two.
     const at = [0];
     for (const c of text) at.push((at.at(-1) ?? 0) + c.length);
@@ -175,7 +174,7 @@ export const parse = (
       declarations: found.declarations,
       range: (node) => {
         const p = places.map[node.id];
-        if (!p) throw new Error(`Quint が ${node.kind} の場所を教えません`);
+        if (!p) throw new Error(say.noPlace(node.kind));
         return [at[p[1].index] ?? text.length, at[(p[2] ?? p[1]).index + 1] ?? text.length];
       },
     };
