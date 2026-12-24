@@ -571,6 +571,9 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.match(await english("", "check", "--max-steps", "1"), /someoneWaits\) never came about/);
     assert.match(await english("nowhere: 1\n", "check"), /unknown settings: nowhere/);
     assert.match(await english("", "--help"), /check \[model\.\.\.\]/);
+    await writeFile(config, CONFIG);
+    assert.match((await cli("--help")).out, /要件とモデルを確かめる/);
+    assert.match((await cli("chekc")).out, /知らないコマンド: chekc\n/);
 
     // `init` starts in English, or as told; a language that is set is changed where it is set.
     await rm(config);

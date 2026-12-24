@@ -31,6 +31,9 @@ const KNOWS: Record<string, string[]> = {
 };
 
 async function main(argv: string[]): Promise<number> {
+  // What is told before the settings are needed is in their language, too. If something is wrong with
+  // them, that is told once they are.
+  await (async () => loadConfig(rootOf(process.cwd())))().catch(() => {});
   const [command = "help", ...rest] = argv;
   const { values, positionals } = parseArgs({
     args: rest,
