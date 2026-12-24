@@ -95,10 +95,9 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
   });
   // AEL does not look at the pins while the spec itself is wrong: silence says nothing then.
   if (wrong.length > 0) return { outcomes, shown: link.shown, settled: new Set(), pending: [] };
-  const pending = found.filter(unpinned).map((d) => /`([^`]+)`/.exec(d.message)?.[1] ?? d.message);
+  const { none, pending, dropped } = pinsOf(found.filter(unpinned), entities);
   // The text of a requirement alone: only a person or an AI can tell whether the model is still right.
-  const files = [...new Set(pending)].sort().map((f) => {
-    if (f === ".ael/ael.pins") return say.neverPinned;
+  const files = pending.map((f) => {
     const stale = models.filter((m) => {
       const own = filesOfModel(config, m);
       return (
@@ -112,12 +111,10 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
   });
   outcomes.push({
     step: "pin",
-    what: pending.length > 0 ? say.notPinned : say.pin,
-    ok: pending.length === 0,
-    detail: files,
+    what: none || files.length + dropped.length > 0 ? say.notPinned : say.pin,
+    ok: !none && files.length + dropped.length === 0,
+    detail: [...(none ? [say.neverPinned] : []), ...files, ...dropped],
   });
-  // With no pins at all AEL names none of the files.
-  const none = pending.includes(".ael/ael.pins");
   const settled = models.filter((m) => {
     const own = filesOfModel(config, m);
     const from = entities.filter((e) => filesOf(e).some((f) => own.includes(f ?? "")));
@@ -132,10 +129,31 @@ export async function checkSpec(config: Config, models: Model[]): Promise<Spec> 
     outcomes,
     shown: link.shown,
     settled: new Set(settled.map((m) => m.name)),
-    pending: [...new Set(none ? entities.flatMap(filesOf) : pending)]
-      .filter((f) => f !== undefined)
-      .sort(),
+    pending: none
+      ? [...new Set(entities.flatMap(filesOf))].filter((f) => f !== undefined).sort()
+      : [...pending, ...dropped],
   };
+}
+
+/** What AEL says of the pins: whether there are none, the files that differ, and what is no longer there. */
+function pinsOf(found: Diagnostic[], entities: Entity[]) {
+  const there = new Set(entities.map((e) => `${e.entity.key.kind}.${e.entity.key.id}`));
+  const pending = new Set<string>();
+  const dropped = new Set<string>();
+  let none = false;
+  for (const { message } of found) {
+    const [, file = message] = /`([^`]+)`/.exec(message) ?? [];
+    if (file !== ".ael/ael.pins") {
+      pending.add(file);
+      continue;
+    }
+    // It names the pins first when there are none, and when they have what the spec no longer does.
+    const [, was, key] = /records the verifier file `([^`]+)` for ([^\s,]+)/.exec(message) ?? [];
+    if (was && key) dropped.add(there.has(key) ? say.unnamed(key, was) : say.gone(key));
+    else if (/is missing/.test(message)) none = true;
+    else dropped.add(message);
+  }
+  return { none, pending: [...pending].sort(), dropped: [...dropped].sort() };
 }
 
 const pathOf = (config: Config, file: string) => posix.join(config.models, file);

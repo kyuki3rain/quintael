@@ -67,6 +67,8 @@ export const ja: Words = {
   pin: "pin",
   notPinned: "pin がまだ",
   neverPinned: "まだ一度も pin していません",
+  gone: (key) => `${key} はもう無い（pin で記録から外れる）`,
+  unnamed: (key, file) => `${key} は ${file} をもう挙げていない（pin で記録から外れる）`,
   modelLeft: (file, models) =>
     `${file}（モデル ${models} は前のまま。見直して、直す所が無いか確かめてください）`,
   badPurpose: (id, path, invariant) =>

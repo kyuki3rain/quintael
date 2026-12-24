@@ -73,6 +73,9 @@ export const en = {
   pin: "pin",
   notPinned: "Not pinned yet",
   neverPinned: "nothing has been pinned so far",
+  gone: (key: string) => `${key} is no longer there (pin drops it from the record)`,
+  unnamed: (key: string, file: string) =>
+    `${key} no longer names ${file} (pin drops it from the record)`,
   modelLeft: (file: string, models: string) =>
     `${file} (model ${models} is as it was: make sure it is still right)`,
   badPurpose: (id: string, path: string, invariant: boolean) =>

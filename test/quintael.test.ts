@@ -34,24 +34,29 @@ ${more}}
 `;
 const CONFIG = "language: ja\nmax-steps: 5\nmax-samples: 2000\nn-traces: 200\nkeep: 30\n";
 
-// Stands in for AEL, as far as it is used here: `pin` records files, `check` tells those that differ.
+// Stands in for AEL, as far as it is used here: `pin` records what names which file, `check` tells
+// what differs, in the words of AEL.
 const AEL = `#!/usr/bin/env node
 const [command] = process.argv.slice(2);
 const fs = require("node:fs");
 const read = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : undefined);
 const bound = JSON.parse(read("bound.json") ?? "[]");
-const files = [...new Set(bound.flatMap((b) => b.verified_by.map((v) => v.path)))];
+const named = bound.flatMap((b) => b.verified_by.map((v) => [b.kind + "." + b.id, v.path]));
+const files = [...new Set(named.map(([, f]) => f))];
 if (command === "init") fs.mkdirSync(".ael");
-if (command === "pin") fs.writeFileSync("pins", JSON.stringify(files.map((f) => [f, read(f)])));
+if (command === "pin") fs.writeFileSync("pins", JSON.stringify(named.map(([k, f]) => [k, f, read(f)])));
 if (command === "inspect") console.log(JSON.stringify({ matches: bound.map((b) => ({
-  entity: { key: { kind: b.kind, id: b.id }, loc: { file: ".ael/seat.k" } },
+  entity: { key: { kind: b.kind, id: b.id }, loc: { file: b.at ?? ".ael/seat.k" } },
   impl_binding: { verified_by: b.verified_by, unverified: b.unverified },
 })) }));
 if (command === "check") {
-  const pins = new Map(JSON.parse(read("pins") ?? "[]"));
-  const diagnostics = files.filter((f) => pins.get(f) !== read(f)).map((f) => ({
+  const pins = JSON.parse(read("pins") ?? "[]");
+  const diagnostics = files.filter((f) => !pins.some((p) => p[1] === f && p[2] === read(f))).map((f) => ({
     severity: "error", rule: "drift/verifier-modified", message: "verifier file \`" + f + "\` changed",
   }));
+  for (const [key, f] of pins.filter((p) => !named.some((n) => n[0] === p[0] && n[1] === p[1])))
+    diagnostics.push({ severity: "warning", rule: "pin/needs-update", message: "\`.ael/ael.pins\` records the verifier file \`" + f + "\` for " + key + ", but the spec no longer binds it. Run \`ael pin\`." });
+  if (!read("pins")) diagnostics.splice(0, diagnostics.length, { severity: "warning", rule: "pin/needs-update", message: "\`.ael/ael.pins\` is missing. The spec binds 2 signature(s), verifier(s), or label(s) that are not pinned. Run \`ael pin\`." });
   diagnostics.push({ severity: "error", rule: "spec/readonly", message: "uncommitted edit" });
   console.log(JSON.stringify({ diagnostics }));
   process.exit(3);
@@ -464,6 +469,47 @@ describe("quintael", { concurrency: 3 }, () => {
     assert.equal((await cli("check")).code, 0);
   });
 
+  test("what is gone from the spec is told by its name, and models apart from it stay settled", async () => {
+    const { root, cli, models, bind, pin } = await project();
+    await writeFile(join(models, "two.qnt"), seat().replace("module seat", "module two"));
+    await writeFile(join(root, ".ael/two.k"), "two");
+    const TWO = ".quintael/models/two.qnt";
+    const two = (id: string, ...verified_by: object[]) => ({
+      kind: "invariant",
+      id,
+      at: ".ael/two.k",
+      verified_by,
+    });
+    const stays = two("stays", file(TWO, "taken"), file(".ael/two.k"));
+    await bind(stays, two("goes", file(TWO, "taken")));
+    assert.match((await cli("check")).out, /✗ pin がまだ\n\s+まだ一度も pin していません\n/);
+    await pin();
+
+    await writeFile(join(root, ".ael/two.k"), "one less");
+    await bind(stays);
+    const { out, code } = await cli("check");
+    assert.equal(code, 1);
+    assert.match(out, /\.ael\/two\.k（モデル two は前のまま.*\n\s+invariant\.goes はもう無い/);
+    assert.doesNotMatch(out, /一度も/);
+    assert.match(out, /✓ モデル seat（変わっていない/);
+    assert.match(out, /✓ モデル two\n/);
+    assert.match(
+      (await cli("pin")).out,
+      /記録しました:\n\s+\.ael\/two\.k\n\s+invariant\.goes はもう無い/,
+    );
+    assert.equal((await cli("check")).code, 0);
+
+    // Still there, but standing for something else now.
+    await bind(
+      two("stays", file(SEAT, "taken"), file(".ael/two.k")),
+      two("new", file(TWO, "taken")),
+    );
+    assert.match(
+      (await cli("check")).out,
+      /invariant\.stays は \.quintael\/models\/two\.qnt をもう/,
+    );
+  });
+
   test("a test put there by hand is left alone; those made before are not, whoever laid them out", async () => {
     const { root, cli, tests, files, pin, models } = await project();
     await pin();
@@ -489,6 +535,7 @@ describe("quintael", { concurrency: 3 }, () => {
     // With the model gone, what it made goes and what was made by hand stays.
     await rm(join(models, "seat.qnt"));
     await writeFile(join(root, "bound.json"), "[]");
+    await pin();
     assert.equal((await cli("generate")).code, 0);
     assert.deepEqual(await readdir(tests), ["mine.itf.json"]);
   });
@@ -511,6 +558,7 @@ describe("quintael", { concurrency: 3 }, () => {
     await writeFile(join(other, "suite.json"), "{}");
     await rm(join(models, "seat.qnt"));
     await writeFile(join(root, "bound.json"), "[]");
+    await pin();
     assert.match((await cli("generate")).out, /testcases\/seat: .*消しました/);
     assert.equal(existsSync(tests), false);
     assert.equal(existsSync(join(other, "suite.json")), true);
