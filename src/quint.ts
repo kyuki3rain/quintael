@@ -7,12 +7,10 @@ import { code } from "./config.ts";
 
 const require = createRequire(import.meta.url);
 const manifest = require.resolve("@informalsystems/quint/package.json");
-const { version, bin } = require(manifest) as {
-  version: string;
+const { bin } = require(manifest) as {
   bin: string | Record<string, string>;
 };
 const QUINT = join(dirname(manifest), typeof bin === "string" ? bin : (bin.quint ?? ""));
-export const quintVersion = version;
 
 export function quint(args: string[], node: string[] = []): Promise<{ code: number; out: string }> {
   return new Promise((resolve) => {

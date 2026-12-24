@@ -1,15 +1,13 @@
-import { spawn } from "node:child_process";
-import type { Config, Model } from "./config.ts";
+import type { Model } from "./config.ts";
 import { drive } from "./drive.ts";
 import { findHoles } from "./holes.ts";
 import type { Shown } from "./spec.ts";
-import { hasTests, missing, staleness, suiteDir } from "./suite.ts";
 import { describe } from "./trace.ts";
 
 /** One thing `check` looked at. */
 export interface Outcome {
   /** The step it belongs to, for what to do next. */
-  step: "spec" | "model" | "pin" | "tests" | "product";
+  step: "spec" | "model" | "pin";
   what: string;
   ok: boolean;
   detail: string[];
@@ -22,12 +20,11 @@ export function labelOf(shown: Shown[], def: string): string {
 }
 
 export async function checkModel(
-  config: Config,
   model: Model,
   shown: Shown[],
   seed: number,
   settled: boolean,
-  /** For this search only: the model, and so its tests, stay what they are. */
+  /** For this search only. */
   effort: Partial<Pick<Model, "steps" | "samples">> = {},
 ): Promise<Outcome[]> {
   const what = `モデル ${model.name}`;
@@ -40,7 +37,7 @@ export async function checkModel(
         ok: true,
         detail: [],
       };
-      return [looked, ...(await checkTests(config, model, shown))];
+      return [looked];
     }
     const driven = await drive({ ...model, ...effort }, shown);
     const label = (def: string) => labelOf(shown, def);
@@ -55,7 +52,7 @@ export async function checkModel(
       ),
     ];
     const looked: Outcome = { step: "model", what, ok: detail.length === 0, detail };
-    return [looked, ...(await checkTests(config, model, shown))];
+    return [looked];
   } catch (e) {
     return [
       {
@@ -66,33 +63,6 @@ export async function checkModel(
       },
     ];
   }
-}
-
-async function checkTests(config: Config, model: Model, shown: Shown[]): Promise<Outcome[]> {
-  if (!hasTests(model)) return [];
-  const old = await staleness(suiteDir(config, model), model);
-  const none = old ? [] : await missing(suiteDir(config, model));
-  return [
-    {
-      step: "tests",
-      what: `テスト群 ${model.name}`,
-      ok: old === undefined,
-      detail: old
-        ? [`${old}（quintael generate）`]
-        : none.map((s) => `${labelOf(shown, s)}の場面を通るテストがありません`),
-    },
-  ];
-}
-
-/** The project's own command, its output shown as it comes. */
-export function checkProduct(root: string, command: string): Promise<Outcome> {
-  return new Promise((resolve) => {
-    const child = spawn(command, { cwd: root, shell: true, stdio: "inherit" });
-    const end = (ok: boolean, detail: string[]) =>
-      resolve({ step: "product", what: `製品（${command}）`, ok, detail });
-    child.once("error", (e) => end(false, [e.message]));
-    child.once("close", (code) => end(code === 0, code === 0 ? [] : [`終了コード ${code}`]));
-  });
 }
 
 /** What to do after a check: the first step that is not right yet, since the later ones follow it. */
@@ -108,8 +78,6 @@ export function nextStep(outcomes: Outcome[], models: boolean): string | undefin
     ].join("\n");
   if (bad("pin"))
     return `変えたのが上に挙げたものだけで、仕様が固まったなら、quintael pin を実行してください\n  頼まれていないものが混じっていたら、先に元へ戻してください`;
-  if (bad("tests")) return "quintael generate を実行してください";
-  if (bad("product")) return "製品か、テスト群を流すつなぎを直してください";
   if (!models)
     return "状態や順番が絡む要件があれば、モデルを書いてください（スキル quintael-quint）";
   return undefined;

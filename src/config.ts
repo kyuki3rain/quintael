@@ -11,8 +11,6 @@ export interface Config {
   models: string;
   /** Where the generated tests go, a directory for each model. */
   testcases: string;
-  /** Run last by `check`, if there is one. */
-  test?: string;
   steps: number;
   samples: number;
   /** How long one test is. */
@@ -55,6 +53,10 @@ const isMap = (v: unknown): v is Record<string, unknown> =>
 async function readMap(path: string, known: string[]): Promise<Record<string, unknown>> {
   const y: unknown = parse(await readFile(path, "utf8")) ?? {};
   if (!isMap(y)) throw new Error(`${path}: 形が違います`);
+  if ("test" in y)
+    throw new Error(
+      `${path}: test は無くなりました。この行を消し、製品のテストは check とは別に流してください`,
+    );
   const odd = Object.keys(y).filter((k) => !known.includes(k));
   if (odd.length > 0) throw new Error(`${path}: 知らない項目です: ${odd.join(", ")}`);
   return y;
@@ -65,7 +67,6 @@ export async function loadConfig(root: string): Promise<Config> {
   const y = await readMap(path, [
     "models",
     "testcases",
-    "test",
     ...Object.values(QUINT),
     TEST_STEPS,
     "keep",
@@ -88,13 +89,11 @@ export async function loadConfig(root: string): Promise<Config> {
   const seed = y.seed ?? 1;
   if (seed !== "random" && !(Number.isSafeInteger(seed) && Number(seed) >= 0))
     throw new Error(`${path}: seed は 0 以上の整数か random です`);
-  const test = text("test", "");
   const steps = count(QUINT.steps, 20);
   return {
     root,
     models: text("models", `${HOME}/models`),
     testcases: text("testcases", `${HOME}/testcases`),
-    ...(test === "" ? {} : { test }),
     steps,
     testSteps: count(TEST_STEPS, steps),
     samples: count(QUINT.samples, 20000),

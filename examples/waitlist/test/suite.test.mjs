@@ -1,4 +1,4 @@
-// Quintael が作ったテスト群を、HTTP の外から製品に流す。
+// Quintael が作ったテストケースを、HTTP の外から製品に流す。
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { after, test } from "node:test";
@@ -71,5 +71,5 @@ const operations = {
 };
 
 const suite = traces(fileURLToPath(new URL("../.quintael/testcases/waitlist", import.meta.url)));
-test("テスト群がある", () => assert.ok(suite.length > 0));
+test("テストケースがある", () => assert.ok(suite.length > 0));
 for (const trace of suite) test(trace.name, () => play(trace, operations));
